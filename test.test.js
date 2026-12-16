@@ -95,7 +95,7 @@ test('MD-Blatt: zwei Spalten werden gleichmäßig und vollständig gefüllt', ()
 test('Instrumente am Dateinamen erkennen', () => {
   const t = list => detectGroups(list.map(x => x[0])).forEach((g, i) => assert.equal(g, list[i][1], list[i][0]));
   t([['Click.wav', 'click'], ['Guide.wav', 'guide'], ['Drums.wav', 'drums'], ['Kick In.wav', 'drums'], ['Bass Drum.wav', 'drums'], ['Bass.wav', 'bass'], ['Synth Bass.wav', 'bass'],
-    ['AG.wav', 'ag'], ['AG 2.wav', 'ag'], ['Acoustic Guitar.wav', 'ag'], ['Aku.wav', 'ag'], ['EG1.wav', 'eg'], ['Electric Gtr 2.wav', 'eg'], ['LeadGuitar.wav', 'eg'], ['Piano.wav', 'keys'],
+    ['AG.wav', 'ag'], ['AG 2.wav', 'ag'], ['Acoustic Guitar.wav', 'ag'], ['Aku.wav', 'ag'], ['EG1.wav', 'eg'], ['Electric Gtr 2.wav', 'eg'], ['LeadGuitar.wav', 'eg'], ['Piano.wav', 'piano'],
     ['Keys_1.wav', 'keys'], ['BGVS.wav', 'vox'], ['Lead Vocal.wav', 'vox'], ['Percussion.wav', 'perc'], ['Loop.wav', 'perc'], ['Pad.wav', 'synth'], ['Strings.wav', 'other'], ['E-Git.wav', 'eg'], ['A-Git.wav', 'ag']]);
   // Liedtitel mit Instrumentenwort darf nicht stören
   t([['Drum Song-120bpm-Bass.wav', 'bass'], ['Drum Song-120bpm-Keys.wav', 'keys'], ['Drum Song-120bpm-Click Track.wav', 'click']]);
@@ -190,6 +190,13 @@ test('Ungewohnte Schreibweisen werden transponiert, Unbekanntes gemeldet', () =>
 test('Fertiges Leadsheet wird mit klarer Meldung abgelehnt', () => {
   const t = (str, x, y) => ({ str, x, y, w: 40, size: 12, font: 'L', color: null });
   assert.throws(() => songFromPages([{ width: 595, height: 842, items: [t('C-Dur', 40, 40), t('Takt', 400, 40), t('4/4', 450, 40), t('Probe', 200, 45), t('Tempo', 400, 55), t('64 Bpm', 450, 55), t('VERS 1', 40, 90)] }]), /fertiges Leadsheet/);
+});
+
+test('Piano und Keys sind getrennte Instrumente', () => {
+  const l = { 'Piano': 'piano', 'Piano 2': 'piano', 'Klavier': 'piano', 'Flügel': 'piano', 'Grand Piano': 'piano', 'Keys Piano': 'piano', 'Keys 1': 'keys', 'Keyboard': 'keys', 'Organ': 'keys', 'E-Piano': 'keys', 'Electric Piano': 'keys', 'EP': 'keys', 'Rhodes': 'keys', 'EG 1': 'eg' };
+  assert.deepEqual(detectGroups(Object.keys(l).map(n => n + '.wav')), Object.values(l));
+  // alter Piano-Mix neben einer Keys-Spur bleibt draußen, sonst liefe der Click doppelt
+  const n = ['AG.wav', 'Bass.wav', 'Click.wav', 'Keys.wav', 'Lied_PIANO.mp3']; assert.deepEqual(findMixes(n), [4]);
 });
 
 test('Deutsche Instrumentennamen, Mac-Umlaute und Liedname aus dem Pfad', () => {

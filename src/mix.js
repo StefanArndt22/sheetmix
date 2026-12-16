@@ -3,7 +3,7 @@ import { readFrames } from './wav.js';
 
 // player: bekommt standardmäßig einen eigenen Übe-Track. cue: Click und Ansagen
 export const GROUPS = [
-  { id: 'drums', name: 'Drums', player: true }, { id: 'bass', name: 'Bass', player: true }, { id: 'keys', name: 'Keys', player: true },
+  { id: 'drums', name: 'Drums', player: true }, { id: 'bass', name: 'Bass', player: true }, { id: 'piano', name: 'Piano', player: true }, { id: 'keys', name: 'Keys', player: true },
   { id: 'ag', name: 'Akustikgitarre', player: true }, { id: 'eg', name: 'E-Gitarre', player: true }, { id: 'vox', name: 'Vocals', player: true },
   { id: 'perc', name: 'Percussion/Loops' }, { id: 'synth', name: 'Synth/Pads' }, { id: 'other', name: 'Sonstiges' },
   { id: 'click', name: 'Click', cue: true }, { id: 'guide', name: 'Guide/Cues', cue: true },
@@ -18,7 +18,9 @@ const RULES = [
   ['bass', /\b(bass|sub ?bass|synth ?bass|bs|bassgitarre|e ?bass)\b/],
   ['ag', /\b(ag|a ?g(tr|it|tar|itarre)s?|aku\w*|acou?s\w*|ac(o|c)? ?g(tr|uitar)?|acg|western\w*)\b/],
   ['vox', /\b(vox|voc(al)?s?|bgvs?|bvs?|choir|chor|lead ?v\w*|gesang|stimmen?|alto?|tenor|sopran\w*|harmony|harmonies|singer)\b/],
-  ['keys', /\b(keys?|keyboards?|piano|pno|klavier|organ|orgel|hammond|nord|rhodes|wurli\w*|ep|e ?piano|grand)\b/],
+  ['keys', /\b(e ?piano|el\w* ?piano|ep|rhodes|wurli\w*)\b/],   // E-Piano spielt der Keyboarder
+  ['piano', /\b(pianos?|pno|klavier|fl(ü|ue)gel|grand|upright)\b/],
+  ['keys', /\b(keys?|keyboards?|organ|orgel|hammond|nord)\b/],
   ['eg', /\b(eg|e ?g(tr|it|tar)s?|elec\w*|el ?g(tr|uitar)?|gtrs?|guitars?|gitarren?|lead ?g\w*|rhythm ?g\w*)\b/],
   ['synth', /\b(synths?|pads?|arps?|lead|ambient|atmos?|drone|swells?)\b/],
 ];
@@ -37,7 +39,8 @@ export function detectGroups(names) {
 // Fertige Mischungen, die neben den Einzelspuren im Ordner liegen (Backing-Track, alte Übe-Tracks).
 // Sie enthalten Click und Band schon und würden alles doppelt erklingen lassen. Liefert ihre Positionen.
 export function findMixes(names) {
-  const groups = detectGroups(names), wav = names.map(n => /\.wave?$/i.test(n)), many = wav.filter(Boolean).length > 2;
+  // Ein alter Piano-Mix kann auch neben einer Spur namens Keys liegen, hier zählen beide als dasselbe
+  const groups = detectGroups(names).map(g => (g === 'piano' ? 'keys' : g)), wav = names.map(n => /\.wave?$/i.test(n)), many = wav.filter(Boolean).length > 2;
   const mix = names.map((n, i) => {
     const w = words(n);
     if (/(?<!\p{L})übe ?tracks?(?!\p{L})/u.test(w)) return true;
