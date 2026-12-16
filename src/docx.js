@@ -1,6 +1,6 @@
 // Füllt die Wordvorlage. Kopf, Seitenränder und Formate kommen aus der .dotx.
 import JSZip from 'jszip';
-import { CHORD, SUP, PAGE, CUE } from './layout.js';
+import { CHORD, SUP, PAGE } from './layout.js';
 import { creditLines } from './render.js';
 
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -12,17 +12,17 @@ const chordRpr = (pt, sup) => `<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calib
 const TAB = '<w:r><w:tab/></w:r>';
 const BLUE = '1F4E9E';
 
-// cue: undefined = Blatt ohne Cue-Spalte, sonst { text, size }
+// cue: undefined = Blatt ohne Cue-Spalte, sonst { text, size, x, gap }
 function para(h, gap, tabs, runs, brk, cue) {
-  if (cue?.text) { tabs = [...tabs, CUE.x]; runs += `${TAB}<w:r><w:rPr><w:b/><w:color w:val="${BLUE}"/>${sz(cue.size)}</w:rPr>${txt(cue.text)}</w:r>`; }
+  if (cue?.text) { tabs = [...tabs, cue.x]; runs += `${TAB}<w:r><w:rPr><w:b/><w:color w:val="${BLUE}"/>${sz(cue.size)}</w:rPr>${txt(cue.text)}</w:r>`; }
   const t = [...new Set(tabs.map(tw))].filter(v => v > 0).sort((a, b) => a - b).map(v => `<w:tab w:val="left" w:pos="${v}"/>`);
-  if (cue) t.splice(cue.text ? -1 : t.length, 0, `<w:tab w:val="bar" w:pos="${tw(CUE.x - CUE.gap / 2)}"/>`);
+  if (cue) t.splice(cue.text ? -1 : t.length, 0, `<w:tab w:val="bar" w:pos="${tw(cue.x - cue.gap / 2)}"/>`);
   return `<w:p><w:pPr>${t.length ? `<w:tabs>${t.join('')}</w:tabs>` : ''}<w:spacing w:before="${tw(gap)}" w:after="0" w:line="${tw(h)}" w:lineRule="exact"/></w:pPr>${brk ? `<w:r><w:br w:type="${brk}"/></w:r>` : ''}${runs}</w:p>`;
 }
 
-function rowXml(r, size, brk) {
-  const cue = i => (r.cueLines ? { text: r.cueLines[i], size } : undefined);
-  return mainXml(r, size, brk, cue) + (r.extra || []).map(text => para(r.kind === 'pair' ? r.h / 2 : r.h, 0, [], '', null, { text, size })).join('');
+function rowXml(r, size, brk, geo) {
+  const cue = i => (geo ? { text: r.cueLines[i], size, ...geo } : undefined);
+  return mainXml(r, size, brk, cue) + (r.extra || []).map(text => para(r.kind === 'pair' ? r.h / 2 : r.h, 0, [], '', null, { text, size, ...geo })).join('');
 }
 function mainXml(r, size, brk, cue) {
   const cs = half(size * CHORD) / 2, plain = `<w:rPr>${sz(size)}</w:rPr>`;
@@ -62,12 +62,13 @@ export async function buildDocx(templateBytes, song, label, lay, note) {
     const cols = lay.pages.flat();
     const body = cols.map((c, i) => {
       const brk = i === 0 ? null : 'column';
-      return c.map((r, k) => rowXml(r, lay.size, k === 0 ? brk : null)).join('');
+      return c.map((r, k) => rowXml(r, lay.size, k === 0 ? brk : null, lay.cue)).join('');
     }).join('') || '<w:p/>';
     let sect = /<w:sectPr[ >].*<\/w:sectPr>/s.exec(x)[0];
     sect = sect.replace(/(<w:headerReference[^>]*\/>)/, '$1<w:footerReference w:type="default" r:id="rIdFoot"/>')
       .replace(/w:bottom="\d+"/, `w:bottom="${tw(PAGE.bottom - 3)}"`).replace(/w:footer="\d+"/, 'w:footer="200"')
-      .replace(/<w:cols[^>]*\/>/, lay.cols === 1 ? '<w:cols w:space="708"/>' : '<w:cols w:num="2" w:space="708"/>');
+      .replace(/<w:cols[^>]*\/>/, lay.cols === 1 ? '<w:cols w:space="708"/>' : `<w:cols w:num="2" w:space="${lay.cue ? tw(lay.cue.space) : 708}"/>`);
+    if (lay.cue) sect = sect.replace(/w:right="\d+"/, `w:right="${tw(lay.cue.right)}"`);
     return x.replace(/<w:body>.*<\/w:body>/s, () => `<w:body>${body}${sect}</w:body>`);
   });
 

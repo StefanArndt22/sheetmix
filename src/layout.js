@@ -13,14 +13,18 @@ export const SUP = 0.65;
 export const BAR = 0.603;         // Breite des Strichs (Symbol F0BD) in em
 const LH = 1.22, GAP = 1.0, MIN = 8;
 
-// Spalte für MD-Cues rechts neben dem Text
-export const CUE = { x: 344, w: 168, gap: 14 };
+// Platz für MD-Cues rechts neben dem Text, je nach Spaltenzahl. x = Beginn in der Spalte, step = Abstand der Spalten.
+// Zweispaltig nutzt das Blatt rechts etwas mehr Rand (right), so breit wie die Kopfzeile ungefähr reicht.
+const CUES = {
+  1: { x: 344, w: 168, gap: 14, step: 0, right: PAGE.right, space: PAGE.gap },
+  2: { x: 187, w: 67, gap: 8, step: 273.75, right: 20, space: 18 },
+};
 
 // measure(text, art) -> Breite bei Schriftgröße 1; art: lyric | head | chord
 export function layoutSong(song, target, opts, measure) {
   const cue = o => (opts.cues ? { line: o.line, cue: o.cue } : {});
   const sections = parseBody(song.body).map(s => ({ name: s.name, ...cue(s), blocks: s.blocks.filter(b => opts.cues || !b.only).map(b => ({ ...prepare(b, song.key, target, opts, measure), ...cue(b) })) }));
-  const widthOf = cols => (opts.cues ? CUE.x - CUE.gap : colWidth(cols)) - 1.5;
+  const widthOf = cols => (opts.cues ? { text: CUES[cols].x - CUES[cols].gap - 1.5, cue: CUES[cols].w } : { text: colWidth(cols) - 1.5 });
   const max = opts.maxSize || 12;
   const colsList = opts.columns === 'auto' ? [1, 2] : [+opts.columns];
   let best = null;
@@ -44,10 +48,10 @@ export function layoutSong(song, target, opts, measure) {
     }
     best ??= { size: start, cols, flow: compose(sections, start, widthOf(cols), true, true, measure) };
   }
-  if (best.cols === 2 && best.flow.length <= 2) best.flow = balance(sections, best, measure);
+  if (best.cols === 2 && best.flow.length <= 2) best.flow = balance(sections, best, widthOf(2), measure);
   const pages = [];
   for (let i = 0; i < Math.max(1, best.flow.length); i += best.cols) pages.push(best.flow.slice(i, i + best.cols));
-  return { size: best.size, cols: best.cols, pages };
+  return { size: best.size, cols: best.cols, pages, ...(opts.cues && { cue: CUES[best.cols] }) };
 }
 
 // Zeile in unteilbare Einheiten (Wörter samt Akkorden) zerlegen
@@ -138,33 +142,37 @@ function rowsOf(b, size, width, wrap) {
     }
     x = p.nx; cx = p.ncx; pendingSpace = p.space;
   }
+  // Umbrochener Rest ohne Akkord braucht keine Akkordzeile
+  for (const r of rows.slice(1)) if (r.kind === 'pair' && !r.chords.length) Object.assign(r, { kind: 'text', h: LH * size });
   return rows;
 }
 
 // Zwei Spalten gleichmäßig füllen: kleinste Spaltenhöhe suchen, bei der noch alles in zwei Spalten passt
-function balance(sections, { size, wrap, split, flow }, measure) {
+function balance(sections, { size, wrap, split, flow }, width, measure) {
   for (let limit = BODY_H * 0.1; limit < BODY_H; limit += 6) {
-    const f = compose(sections, size, colWidth(2) - 1.5, wrap, split, measure, limit);
+    const f = compose(sections, size, width, wrap, split, measure, limit);
     if (f && f.length <= 2) return f;
   }
   return flow;
 }
 
-function wrapCue(text, size, measure) {
-  const out = [];
-  for (const w of text.split(/\s+/)) {
-    const t = out.length ? out.at(-1) + ' ' + w : w;
-    if (out.length && measure(t, 'head') * size <= CUE.w) out[out.length - 1] = t; else out.push(w);
+function wrapCue(text, size, width, measure) {
+  const out = [], fits = t => measure(t, 'head') * size <= width;
+  for (let w of text.split(/\s+/)) {
+    if (out.length && fits(out.at(-1) + ' ' + w)) { out[out.length - 1] += ' ' + w; continue; }
+    // Wörter, die breiter als die Spalte sind, hart trennen
+    while (!fits(w)) { let k = w.length - 1; while (k > 1 && !fits(w.slice(0, k))) k--; out.push(w.slice(0, k)); w = w.slice(k); }
+    out.push(w);
   }
   return out;
 }
 
 // Verteilt Cues auf die Zeilen eines Abschnitts. Ein langer Cue läuft neben den nächsten Zeilen weiter;
 // stößt er an den nächsten Cue, entstehen Zusatzzeilen (extra).
-function placeCues(rows, size, measure) {
+function placeCues(rows, size, width, measure) {
   let rest = [], prev = null;
   for (const r of rows) {
-    if (r.cue) { if (rest.length) prev.extra = rest; rest = wrapCue(r.cue, size, measure); }
+    if (r.cue) { if (rest.length) prev.extra = rest; rest = wrapCue(r.cue, size, width, measure); }
     r.cueLines = rest.splice(0, r.kind === 'pair' ? 2 : 1);
     prev = r;
   }
@@ -173,7 +181,7 @@ function placeCues(rows, size, measure) {
 }
 
 // Verteilt die Abschnitte auf Spalten. split = Abschnitte dürfen umbrechen.
-function compose(sections, size, width, wrap, split, measure, limit = BODY_H) {
+function compose(sections, size, { text: width, cue: cueWidth }, wrap, split, measure, limit = BODY_H) {
   const columns = [];
   let col = null, y = 0;
   const next = () => { columns.push(col = []); y = 0; };
@@ -184,7 +192,7 @@ function compose(sections, size, width, wrap, split, measure, limit = BODY_H) {
     for (const b of s.blocks) { const r = rowsOf(b, size, width, wrap); if (!r) return null; if (b.line !== undefined) Object.assign(r[0], { line: b.line, cue: b.cue }); blocks.push(r); }
     const head = s.name ? [{ kind: 'head', text: s.name, h: LH * size, chords: [], lyric: [], line: s.line, cue: s.cue }] : [];
     if (head.length && measure(s.name, 'head') * size > width) return null;
-    if (s.line !== undefined) placeCues([...head, ...blocks.flat()], size, measure);
+    if (s.line !== undefined) placeCues([...head, ...blocks.flat()], size, cueWidth, measure);
     const high = rs => rs.reduce((n, r) => n + r.h + (r.pad || 0), 0);
     const total = high(head) + blocks.reduce((n, r) => n + high(r), 0);
     const gap = () => (col.length ? GAP * size : 0);

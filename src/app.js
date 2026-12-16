@@ -105,15 +105,19 @@ function draw() {
   }));
 }
 
-// Blatt für den MD: eine Spalte Text, rechts daneben die Cues
+// Blatt für den MD: Text in einer oder zwei Spalten, rechts daneben jeweils die Cues
 const mdTarget = () => { const ts = targets(); return ts.find(t => t.id === song.mdKey) || ts[0]; };
-const mdLayout = m => layoutSong(song, mdTarget().id, { ...song, columns: '1', cues: true }, m);
+const mdLayout = m => layoutSong(song, mdTarget().id, { ...song, columns: song.mdColumns || '1', cues: true }, m);
 const mdName = () => `${song.title || 'Lied'} - MD Cues`.replace(/[\\/:*?"<>|]/g, ' ');
 function drawMd() {
-  const t = mdTarget();
+  const t = mdTarget(), lay = mdLayout(measure), many = lay.pages.length > 1;
   $('mdkey').replaceChildren(...targets().map(x => new Option(x.label, x.id, false, x.id === t.id)));
-  $('md').innerHTML = `<div class="sheet last">${renderPages(song, t.label, mdLayout(measure), { note: 'MD Cues', cues: true })}</div>`;
+  $('md').innerHTML = `<div class="sheet last">${renderPages(song, t.label, lay, 'MD Cues')}</div>`;
+  $('mdcols').textContent = lay.cols === 1 ? 'In 2 Spalten aufteilen' : 'In 1 Spalte setzen';
+  $('mdinfo').textContent = many ? `Passt nicht auf eine Seite (${lay.pages.length} Seiten)` : `${lay.cols === 1 ? '1 Spalte' : '2 Spalten'}, Schrift ${String(lay.size).replace('.', ',')} pt`;
+  $('mdinfo').classList.toggle('warn', many);
 }
+$('mdcols').onclick = () => { song.mdColumns = song.mdColumns === '2' ? '1' : '2'; save(); drawMd(); };
 const slots = () => [...$('md').querySelectorAll('.slot')];
 const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
 let cueChanged = false;

@@ -122,5 +122,10 @@ test('MD-Cues hängen an der Zeile und stehen nur auf dem MD-Blatt', () => {
   const long = 'Drums und Bass raus, nur Piano und Gesang, danach langsam steigern bis zum Chorus';
   const rows = layoutSong(song(setCue(setCue(body, 0, long), 1, long)), 'F', { ...opts, columns: '1', cues: true }, m).pages.flat(2);
   assert.equal(rows.flatMap(r => [...r.cueLines, ...(r.extra || [])]).join(' '), `${long} ${long}`);
+  // zwei Spalten: gleicher Text, jede Cue-Zeile passt in die schmale Spalte
+  const two = layoutSong(song(setCue(setCue(body, 0, long + ' Donaudampfschifffahrtsgesellschaft'), 4, long)), 'F', { ...opts, columns: '2', cues: true }, m);
+  const lines = two.pages.flat(2).flatMap(r => [...r.cueLines, ...(r.extra || [])]);
+  assert.equal(two.cols, 2); assert.equal(lines.join('').replaceAll(' ', ''), (long + 'Donaudampfschifffahrtsgesellschaft' + long).replaceAll(' ', ''));
+  for (const l of lines) assert.ok(m(l, 'head') * two.size <= two.cue.w, l);
   rows.forEach((r, i) => { if (i) assert.ok(r.y >= rows[i - 1].y + rows[i - 1].h + rows[i - 1].pad - 0.01); });
 });
