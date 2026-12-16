@@ -7,7 +7,7 @@ import { songFromPages } from './src/pdf-song.js';
 import { layoutSong } from './src/layout.js';
 import { wordMeasure } from './src/docx.js';
 import { wavInfo, wavBlob, decodeFrames } from './src/wav.js';
-import { detectGroups, gainsFor, mixDown, peaks, scaleFor } from './src/mix.js';
+import { detectGroups, findMixes, gainsFor, mixDown, peaks, scaleFor } from './src/mix.js';
 
 const m = wordMeasure(JSON.parse(fs.readFileSync(new URL('./src/word-widths.json', import.meta.url))));
 const opts = { columns: 'auto', bars: true, maxSize: 12 };
@@ -128,4 +128,16 @@ test('MD-Cues hängen an der Zeile und stehen nur auf dem MD-Blatt', () => {
   assert.equal(two.cols, 2); assert.equal(lines.join('').replaceAll(' ', ''), (long + 'Donaudampfschifffahrtsgesellschaft' + long).replaceAll(' ', ''));
   for (const l of lines) assert.ok(m(l, 'head') * two.size <= two.cue.w, l);
   rows.forEach((r, i) => { if (i) assert.ok(r.y >= rows[i - 1].y + rows[i - 1].h + rows[i - 1].pad - 0.01); });
+});
+
+test('Fertige Mischungen neben den Einzelspuren werden erkannt', () => {
+  const stems = ['AG.wav', 'Bass.wav', 'Click Track.wav', 'Drums (Live).wav', 'EG 1.wav', 'Guide.wav', 'Piano.wav', 'Strings.wav'];
+  const mixes = ['AGIT', 'BACKINGTRACK', 'BASS', 'DRUMS', 'EGITS', 'PIANO'].map(n => `Mein Lied_C-Dur_${n}.mp3`);
+  const found = n => findMixes(n).map(i => n[i]);
+  assert.deepEqual(found([...stems, ...mixes]), mixes);
+  assert.deepEqual(found(stems), []);
+  assert.deepEqual(found([...stems, 'Lied - Drums (Übe-Track).mp3', 'Lied Mixdown.wav']), ['Lied - Drums (Übe-Track).mp3', 'Lied Mixdown.wav']);
+  assert.deepEqual(found(['AG.wav', 'Bass.wav', 'Piano.wav', 'Click.mp3']), []);   // einziger Click, bleibt
+  assert.deepEqual(found(['Click.mp3', 'Bass.mp3', 'Piano.mp3']), []);            // Einzelspuren als MP3
+  assert.deepEqual(found(mixes.slice(0, 1)), []);
 });

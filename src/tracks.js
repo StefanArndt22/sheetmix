@@ -2,7 +2,7 @@
 import JSZip from 'jszip';
 import workerCode from 'worker';
 import { wavInfo, wavBlob } from './wav.js';
-import { GROUPS, MUTE, groupOf, detectGroups, gainsFor, scaleFor } from './mix.js';
+import { GROUPS, MUTE, groupOf, detectGroups, findMixes, gainsFor, scaleFor } from './mix.js';
 import { download } from './util.js';
 
 const $ = id => document.getElementById(id);
@@ -48,10 +48,15 @@ export async function filesFromDrop(dt) {
   return { files: out, folder: entries.length === 1 && entries[0].isDirectory ? entries[0].name : '' };
 }
 
-export async function loadStems(all, folder) {
+export async function loadStems(all, folder, withMixes = false) {
   // "._name.wav" sind unsichtbare Mac-Begleitdateien ohne Ton
-  const files = all.filter(f => AUDIO.test(f.name) && !f.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  let files = all.filter(f => AUDIO.test(f.name) && !f.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
   if (!files.length) return say(all.some(f => /\.zip$/i.test(f.name)) ? 'Bitte die ZIP-Datei erst entpacken und dann den Ordner hierher ziehen.' : 'Keine Audiodateien gefunden (WAV, MP3, M4A, FLAC).', true);
+  const out = withMixes ? [] : findMixes(files.map(f => f.name)).map(i => files[i]);
+  files = files.filter(f => !out.includes(f));
+  $('skipped').hidden = !out.length;
+  $('skippednames').textContent = out.map(f => f.name).join(', ');
+  $('useall').onclick = () => loadStems(all, folder, true);
   stop();
   const turn = ++loading;
   clearResults(); stems = []; draw();
@@ -78,9 +83,9 @@ export async function loadStems(all, folder) {
   stems = next; rate = target;
   $('tsong').value = folder || 'Lied';
   chosen = new Set(GROUPS.filter(g => g.player && stems.some(s => s.group === g.id)).map(g => g.id));
-  const t = Math.round(frames() / rate), one = stems.length === 1;
+  const t = Math.round(frames() / rate), one = stems.length === 1, clicks = stems.filter(s => s.group === 'click').length;
   say(bad.length ? `Nicht lesbar und übersprungen: ${bad.join(', ')}`
-    : `${stems.length} ${one ? 'Spur' : 'Spuren'} geladen, ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} Minuten.${one ? ' Für Übe-Tracks werden Einzelspuren gebraucht, eine fertige Mischung lässt sich nicht trennen.' : ''}`, bad.length > 0 || one);
+    : `${stems.length} ${one ? 'Spur' : 'Spuren'} geladen, ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} Minuten.${one ? ' Für Übe-Tracks werden Einzelspuren gebraucht, eine fertige Mischung lässt sich nicht trennen.' : ''}${clicks > 1 ? ` Achtung: ${clicks} Click-Spuren gefunden. Bitte nur den Ordner einer Tonart laden oder die überzähligen stumm stellen.` : ''}`, bad.length > 0 || one || clicks > 1);
   draw();
 }
 
@@ -134,9 +139,11 @@ const player = new Audio();
 let sampling = null;
 function stopSample() { sampling?.(); sampling = null; player.pause(); }
 
+const pauseResults = except => $('results').querySelectorAll('audio').forEach(a => { if (a !== except) a.pause(); });
+
 async function sample(g, b) {
   const again = sampling?.button === b;
-  stopSample();
+  stopSample(); pauseResults();
   if (again) return;
   const alive = [], mine = () => { alive.forEach(w => w.terminate()); b.textContent = 'Probe'; b.classList.remove('on'); };
   mine.button = b; sampling = mine;
@@ -201,6 +208,8 @@ async function build() {
 export function initTracks() {
   $('folder').onchange = e => { const f = [...e.target.files]; e.target.value = ''; loadStems(f, f[0]?.webkitRelativePath.split('/')[0] || ''); };
   $('build').onclick = build;
+  // Immer nur eine Wiedergabe: sonst laufen Click und Band doppelt
+  $('results').addEventListener('play', e => { stopSample(); pauseResults(e.target); }, true);
   $('diff').oninput = $('cue').oninput = () => { changed(); count(); };
   $('zip').onclick = async () => {
     const z = new JSZip(), song = clean($('tsong').value) || 'Lied';

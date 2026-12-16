@@ -34,6 +34,20 @@ export function detectGroups(names) {
   });
 }
 
+// Fertige Mischungen, die neben den Einzelspuren im Ordner liegen (Backing-Track, alte Übe-Tracks).
+// Sie enthalten Click und Band schon und würden alles doppelt erklingen lassen. Liefert ihre Positionen.
+export function findMixes(names) {
+  const groups = detectGroups(names), wav = names.map(n => /\.wave?$/i.test(n)), many = wav.filter(Boolean).length > 2;
+  const mix = names.map((n, i) => {
+    const w = words(n);
+    if (/\bübe ?tracks?\b/.test(w)) return true;
+    if (groups[i] === 'other' && /\b(backing ?tracks?|playback|mix|mixdown|master|bounce)\b/.test(w)) return true;
+    // MP3 neben WAV-Einzelspuren: Mischung, außer das Instrument gibt es sonst nicht
+    return many && !wav[i] && (groups[i] === 'other' || groups.some((g, k) => wav[k] && g === groups[i]));
+  });
+  return mix.filter(m => !m).length > 1 ? names.map((_, i) => i).filter(i => mix[i]) : [];
+}
+
 const lin = db => 10 ** (db / 20);
 export const MUTE = -30;
 // Das Übe-Instrument bleibt auf 0 dB, der Rest wird um "diff" abgesenkt
