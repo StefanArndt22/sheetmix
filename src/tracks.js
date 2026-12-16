@@ -2,7 +2,7 @@
 import JSZip from 'jszip';
 import workerCode from 'worker';
 import { wavInfo, wavBlob } from './wav.js';
-import { GROUPS, MUTE, groupOf, detectGroups, findMixes, gainsFor, scaleFor } from './mix.js';
+import { GROUPS, MUTE, groupOf, detectGroups, findMixes, songName, gainsFor, scaleFor } from './mix.js';
 import { download } from './util.js';
 
 const $ = id => document.getElementById(id);
@@ -36,7 +36,7 @@ export async function filesFromDrop(dt) {
   const entries = [...dt.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), out = [];
   if (!entries.length) return { files: [...dt.files], folder: '' };
   const walk = async e => {
-    if (e.isFile) { out.push(await new Promise((ok, no) => e.file(ok, no))); return; }
+    if (e.isFile) { out.push(Object.assign(await new Promise((ok, no) => e.file(ok, no)), { path: e.fullPath })); return; }
     const r = e.createReader();
     for (;;) {
       const part = await new Promise((ok, no) => r.readEntries(ok, no));
@@ -81,7 +81,7 @@ export async function loadStems(all, folder, withMixes = false) {
   }
   if (turn !== loading) return;
   stems = next; rate = target;
-  $('tsong').value = folder || 'Lied';
+  $('tsong').value = songName(files.map(f => f.webkitRelativePath || f.path || f.name), folder);
   chosen = new Set(GROUPS.filter(g => g.player && stems.some(s => s.group === g.id)).map(g => g.id));
   const t = Math.round(frames() / rate), one = stems.length === 1, clicks = stems.filter(s => s.group === 'click').length;
   say(bad.length ? `Nicht lesbar und übersprungen: ${bad.join(', ')}`

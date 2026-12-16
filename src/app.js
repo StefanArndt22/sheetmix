@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import widths from './word-widths.json';
 import template from 'template';
 import { MAJOR_KEYS, MINOR_KEYS, parseKey, keyLabel } from './music.js';
-import { parseBody, parseChordPro, setCue } from './song.js';
+import { parseBody, parseChordPro, setCue, unknownChords } from './song.js';
 import { layoutSong } from './layout.js';
 import { renderPages } from './render.js';
 import { buildDocx, wordMeasure } from './docx.js';
@@ -14,11 +14,22 @@ import { initTracks, loadStems, filesFromDrop } from './tracks.js';
 const $ = id => document.getElementById(id);
 const STORE = 'sheetmaker.songs';
 const FIELDS = ['title', 'key', 'time', 'tempo', 'body'];
-let songs = load(), song = null;
+let songs = load(), song = null, timer = null;
 
 function load() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch { return []; } }
-function save() {
-  try { localStorage.setItem(STORE, JSON.stringify(songs)); } catch { say('Speichern im Browser ist nicht möglich. Bitte das Lied gleich exportieren.', true); }
+// Schreibt nur das eine Lied s (und entfernt gone). Alles andere kommt frisch aus dem Speicher,
+// damit ein zweites offenes Fenster seine Änderungen behält
+function save(s = song, gone = null) {
+  clearTimeout(timer); timer = null;
+  const put = list => {
+    const all = list.filter(x => x.id !== gone), i = all.findIndex(x => x.id === s?.id);
+    if (s) { if (i < 0) all.unshift(s); else all[i] = s; }
+    return all;
+  };
+  try {
+    const all = put(JSON.parse(localStorage.getItem(STORE)) || []);
+    localStorage.setItem(STORE, JSON.stringify(all)); songs = all;
+  } catch { songs = put(songs); say('Speichern im Browser ist nicht möglich. Bitte das Lied gleich exportieren.', true); }
 }
 const say = (t, err) => { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; };
 
@@ -40,17 +51,17 @@ async function importFile(f) {
   if (!f) return;
   say(`${f.name} wird gelesen …`);
   try {
+    if (!/\.(pdf|cho|pro|chopro|crd|txt)$/i.test(f.name)) throw new Error('Dieses Format kann die App nicht lesen. Bitte das Akkord-PDF aus SongSelect oder eine ChordPro-Datei nehmen.');
     const s = /\.pdf$/i.test(f.name) ? songFromPages(await readPdf(new Uint8Array(await f.arrayBuffer()))) : parseChordPro(await f.text());
     if (!s.body) throw new Error('In der Datei wurde kein Lied gefunden.');
     const old = songs.find(x => (s.ccli && x.ccli === s.ccli) || (!s.ccli && x.title === s.title));
     if (old && !confirm(`„${old.title}“ ist schon gespeichert. Mit der neuen Datei ersetzen? Deine Änderungen und MD-Cues dazu gehen verloren.`)) { open(old); say('Gespeicherte Fassung geöffnet.'); return; }
-    if (old) songs = songs.filter(x => x !== old);
     const k = parseKey(s.key);
     if (k) s.key = k.name;
     Object.assign(s, { id: crypto.randomUUID?.() ?? String(Date.now()), keys: old?.keys ?? (k ? [k.name] : []), columns: 'auto', maxSize: 12, bars: true });
-    songs.unshift(s); save(); open(s);
+    save(s, old?.id); open(s);
     say(k ? `„${s.title}“ eingelesen.` : 'Eingelesen, aber ohne Tonart. Bitte die Original-Tonart eintragen.', !k);
-  } catch (e) { console.error(e); say(/PDF|password/i.test(e.name + e.message) && !/^In /.test(e.message) ? 'Dieses PDF ist beschädigt oder geschützt und kann nicht gelesen werden.' : e.message, true); }
+  } catch (e) { console.error(e); say(/PDF|Password/.test(e.name) ? 'Dieses PDF ist beschädigt oder geschützt und kann nicht gelesen werden.' : e.message, true); }
 }
 
 function open(s) {
@@ -85,6 +96,9 @@ function draw() {
   $('chips').replaceChildren(...[...names, ...['INTRO', 'INTERLUDE', 'OUTRO'].filter(n => !names.includes(n))].map(n => {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => insert(n); return b;
   }));
+  const odd = unknownChords(song.body);
+  $('unknown').hidden = !odd.length;
+  $('unknown').textContent = `Nicht als Akkord erkannt und deshalb nicht umgerechnet: ${odd.join(', ')}. Bitte unter „Lied bearbeiten“ prüfen.`;
   const ts = targets();
   $('pdf').textContent = `Alle als PDF (${ts.length} Blätter)`;
   $('docx').textContent = `Alle als Word (${ts.length})`;
@@ -186,7 +200,6 @@ async function word(ts) {
   } catch (e) { console.error(e); say('Die Word-Datei konnte nicht erstellt werden: ' + e.message, true); }
 }
 
-let timer;
 for (const f of FIELDS) $(f).oninput = () => {
   if (f === 'key') {
     const k = parseKey($(f).value);
@@ -203,7 +216,16 @@ $('columns').onchange = e => setColumns(e.target.value);
 $('maxSize').onchange = e => { song.maxSize = +e.target.value; save(); draw(); };
 $('bars').onchange = e => { song.bars = e.target.checked; save(); draw(); };
 $('songs').onchange = e => { say(''); open(songs.find(s => s.id === e.target.value)); };
-$('del').onclick = () => { if (confirm(`„${song.title}“ aus der App löschen?`)) { songs = songs.filter(s => s !== song); save(); say(''); open(songs[0] || null); } };
+$('del').onclick = () => { if (confirm(`„${song.title}“ aus der App löschen?`)) { save(null, song.id); say(''); open(songs[0] || null); } };
+// Änderungen aus einem anderen Fenster übernehmen
+addEventListener('storage', e => {
+  if (e.key !== STORE && e.key !== null) return;
+  songs = load();
+  const now = songs.find(s => s.id === song?.id);
+  if (now && JSON.stringify(now) === JSON.stringify(song)) { song = now; list(); } else open(now || songs[0] || null);
+});
+// Beim Schließen direkt nach dem Tippen nichts verlieren
+addEventListener('pagehide', () => { if (timer) save(); });
 $('pdf').onclick = () => print(null, song.title || 'Lied');
 $('docx').onclick = () => word(targets());
 $('file').onchange = e => { importFile(e.target.files[0]); e.target.value = ''; };
@@ -238,6 +260,10 @@ addEventListener('drop', async e => {
   loadStems(files, folder);
 });
 initTracks();
+
+// Blatt verkleinern, wenn das Fenster schmaler ist. Gilt nur am Bildschirm, nicht im Druck
+const fit = new ResizeObserver(es => { for (const { target: t } of es) if (t.clientWidth) t.style.setProperty('--fit', Math.min(1, (t.clientWidth - 48) / 794).toFixed(3)); });
+fit.observe($('preview')); fit.observe($('md'));
 
 open(songs[0] || null);
 // Eingebettete Schrift erst laden, dann neu messen

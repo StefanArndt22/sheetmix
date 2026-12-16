@@ -42,18 +42,31 @@ export function parseLine(line) {
   const hasText = segs.some(s => /[^\s|]/.test(s.text));
   if (segs.some(s => s.chord !== null) && hasText) return { type: 'pair', segs };
 
-  const tokens = tokenize(line.replace(/\[([^\]]+)\]/g, ' $1 '));
+  const tokens = tokenize(line.replace(/\[([^\]]+)\]/g, ' $1 '), /[[|]/.test(line));
   const ok = tokens.some(t => t.chord) && tokens.every(t => !t.text || /^[(x\d×]/i.test(t.text));
   if (ok) return { type: 'bars', tokens };
   return { type: 'pair', segs: [{ chord: null, text: line.trim() }] };
 }
 
-function tokenize(line) {
+// Akkorde, die nicht gelesen und deshalb nicht transponiert werden können
+export function unknownChords(body) {
+  const ok = t => /^(?:%|\/{1,4}|\.|N\.?C\.?)$/i.test(t) || parseChord(t.replace(/^\((.+)\)$/, '$1'), true), out = new Set();
+  for (const b of parseBody(body).flatMap(s => s.blocks)) {
+    if (b.type === 'bars') continue;
+    for (const s of b.segs) if (s.chord !== null && !ok(s.chord)) out.add(s.chord);
+    // Taktzeile, die wegen eines unbekannten Akkords als Text durchgeht
+    const only = b.segs.length === 1 && b.segs[0].chord === null && /^\s*\|/.test(b.segs[0].text) ? b.segs[0].text : '';
+    for (const t of tokenize(only, true)) if (t.text && !/^[(x\d×]/i.test(t.text)) out.add(t.text);
+  }
+  return [...out];
+}
+
+function tokenize(line, loose) {
   const out = [];
   for (const m of line.replace(/(:?\|+:?)/g, ' $1 ').matchAll(/\([^)]*\)|\S+/g)) {
     const t = m[0];
     if (BAR.test(t)) out.push(isBar(t) ? { bar: t } : { chord: t });
-    else if (parseChord(t) || /^N\.?C\.?$/i.test(t)) out.push({ chord: t });
+    else if (parseChord(t, loose) || /^N\.?C\.?$/i.test(t)) out.push({ chord: t });
     else out.push({ text: t });
   }
   return out;

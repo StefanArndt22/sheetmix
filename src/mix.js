@@ -16,13 +16,13 @@ const RULES = [
   ['drums', /\b(bass ?drum|kick\w*|bd|snare\w*|sn|toms?|hi ?hats?|hats?|hh|overheads?|oh|cymbals?|drums?|drum ?kit|schlagzeug)\b/],
   ['perc', /\b(perc\w*|shakers?|tamb\w*|claps?|loops?|cajon|conga\w*|beats?)\b/],
   ['bass', /\b(bass|sub ?bass|synth ?bass|bs|bassgitarre|e ?bass)\b/],
-  ['ag', /\b(ag|a ?g(tr|it|tar)|aku\w*|acou?s\w*|akustik\w*|ac ?g(tr|uitar)?|acg)\b/],
+  ['ag', /\b(ag|a ?g(tr|it|tar|itarre)s?|aku\w*|acou?s\w*|ac(o|c)? ?g(tr|uitar)?|acg|western\w*)\b/],
   ['vox', /\b(vox|voc(al)?s?|bgvs?|bvs?|choir|chor|lead ?v\w*|gesang|stimmen?|alto?|tenor|sopran\w*|harmony|harmonies|singer)\b/],
-  ['keys', /\b(keys?|keyboards?|piano|pno|klavier|organ|orgel|rhodes|wurli\w*|ep|e ?piano|grand)\b/],
-  ['eg', /\b(eg|e ?g(tr|it|tar)|elec\w*|el ?g(tr|uitar)?|gtrs?|guitars?|gitarren?|lead ?g\w*|rhythm ?g\w*)\b/],
+  ['keys', /\b(keys?|keyboards?|piano|pno|klavier|organ|orgel|hammond|nord|rhodes|wurli\w*|ep|e ?piano|grand)\b/],
+  ['eg', /\b(eg|e ?g(tr|it|tar)s?|elec\w*|el ?g(tr|uitar)?|gtrs?|guitars?|gitarren?|lead ?g\w*|rhythm ?g\w*)\b/],
   ['synth', /\b(synths?|pads?|arps?|lead|ambient|atmos?|drone|swells?)\b/],
 ];
-const words = s => s.replace(/\.[^.]+$/, '').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+const words = s => s.normalize('NFC').replace(/\.[^.]+$/, '').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
 
 // Wörter, die in allen Dateinamen stehen (Liedtitel, Tonart), dürfen die Erkennung nicht stören
 export function detectGroups(names) {
@@ -40,12 +40,20 @@ export function findMixes(names) {
   const groups = detectGroups(names), wav = names.map(n => /\.wave?$/i.test(n)), many = wav.filter(Boolean).length > 2;
   const mix = names.map((n, i) => {
     const w = words(n);
-    if (/\bübe ?tracks?\b/.test(w)) return true;
+    if (/(?<!\p{L})übe ?tracks?(?!\p{L})/u.test(w)) return true;
     if (groups[i] === 'other' && /\b(backing ?tracks?|playback|mix|mixdown|master|bounce)\b/.test(w)) return true;
     // MP3 neben WAV-Einzelspuren: Mischung, außer das Instrument gibt es sonst nicht
     return many && !wav[i] && (groups[i] === 'other' || groups.some((g, k) => wav[k] && g === groups[i]));
   });
   return mix.filter(m => !m).length > 1 ? names.map((_, i) => i).filter(i => mix[i]) : [];
+}
+
+// Liedname aus dem Ordnerpfad der Spuren. "C-Dur" oder "Audio Files" sagen nichts über das Lied
+const DULL = /^([a-h](is|es|s|b|#)?[\s_-]*(dur|moll|m|major|minor)?|audio ?files?|stems?|spuren|einzelspuren|(multi)?tracks?|wavs?|audio|bounces?)$/i;
+export function songName(paths, folder) {
+  const dirs = paths.map(p => p.split('/').filter(Boolean).slice(0, -1));
+  const same = (dirs[0] || []).filter((d, i) => dirs.every(x => x.slice(0, i + 1).join('/') === dirs[0].slice(0, i + 1).join('/')));
+  return (same.reverse().find(d => !DULL.test(d.trim())) || folder || 'Lied').normalize('NFC').replace(/_+/g, ' ').trim();
 }
 
 const lin = db => 10 ** (db / 20);

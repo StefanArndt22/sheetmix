@@ -44,6 +44,7 @@ legend { font-weight: 650; padding: 0; margin-bottom: 7px; }
 .f.wide { flex: 1 1 100%; }
 .check { flex: 1 1 100%; display: flex; gap: 8px; align-items: center; }
 .hint { flex: 1 1 100%; margin: 0; font-size: 12.5px; color: var(--muted); }
+#unknown { color: var(--red); font-weight: 600; }
 #keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; width: 100%; }
 #keys label { position: relative; text-align: center; border: 1px solid var(--edge); border-radius: 5px; padding: 7px 0; cursor: pointer; font-weight: 600; }
 #keys input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
@@ -94,6 +95,7 @@ input[type=range] { accent-color: var(--red); padding: 0 !important; border: 0 !
 
 .empty { color: var(--muted); text-align: center; margin-top: 30vh; }
 .sheet { width: 595.3pt; margin: 0 auto 30px; }
+@media screen { .sheet { width: calc(595.3pt * var(--fit, 1)); } .page { zoom: var(--fit, 1); } .sheet .bar { flex-wrap: wrap; } }
 .bar { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
 .bar h2 { font-size: 16px; margin: 0; }
 .bar .info { color: var(--muted); font-size: 13px; margin-right: auto; }

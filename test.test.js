@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chordText, keyLabel } from './src/music.js';
-import { parseChordPro, parseBody, sectionName, setCue } from './src/song.js';
+import { parseChordPro, parseBody, sectionName, setCue, unknownChords } from './src/song.js';
 import { songFromPages } from './src/pdf-song.js';
 import { layoutSong } from './src/layout.js';
 import { wordMeasure } from './src/docx.js';
 import { wavInfo, wavBlob, decodeFrames } from './src/wav.js';
-import { detectGroups, findMixes, gainsFor, mixDown, peaks, scaleFor } from './src/mix.js';
+import { detectGroups, findMixes, songName, gainsFor, mixDown, peaks, scaleFor } from './src/mix.js';
 
 const m = wordMeasure(JSON.parse(fs.readFileSync(new URL('./src/word-widths.json', import.meta.url))));
 const opts = { columns: 'auto', bars: true, maxSize: 12 };
@@ -140,4 +140,27 @@ test('Fertige Mischungen neben den Einzelspuren werden erkannt', () => {
   assert.deepEqual(found(['AG.wav', 'Bass.wav', 'Piano.wav', 'Click.mp3']), []);   // einziger Click, bleibt
   assert.deepEqual(found(['Click.mp3', 'Bass.mp3', 'Piano.mp3']), []);            // Einzelspuren als MP3
   assert.deepEqual(found(mixes.slice(0, 1)), []);
+});
+
+test('Ungewohnte Schreibweisen werden transponiert, Unbekanntes gemeldet', () => {
+  for (const [c, want] of [['Cma7', 'Dma7'], ['CΔ7', 'DΔ7'], ['am', 'Bm'], ['dm7/G', 'Em7/A'], ['f#m', 'G#m'], ['H', 'C#'], ['Hm7', 'C#m7'], ['G/H', 'A/C#'], ['(C)', '(D)'], ['C*', 'D*'], ['Cmaj7', 'Dmaj7'], ['Cmin7', 'Dm7']]) assert.equal(chordText(c, 'C', 'D'), want, c);
+  assert.deepEqual(parseBody('| am | F | dm |')[0].blocks[0].type, 'bars');
+  assert.equal(parseBody('am')[0].blocks[0].type, 'pair', 'das Wort am bleibt Text');
+  assert.deepEqual(unknownChords('# VERS\n[am]la [Xy]la [N.C.]la [Cma7]\n| C | Qu | F |\n| C . . | F | x2 (leise)\n[C] [/] [%]'), ['Xy', 'Qu']);
+});
+
+test('Fertiges Leadsheet wird mit klarer Meldung abgelehnt', () => {
+  const t = (str, x, y) => ({ str, x, y, w: 40, size: 12, font: 'L', color: null });
+  assert.throws(() => songFromPages([{ width: 595, height: 842, items: [t('C-Dur', 40, 40), t('Takt', 400, 40), t('4/4', 450, 40), t('Probe', 200, 45), t('Tempo', 400, 55), t('64 Bpm', 450, 55), t('VERS 1', 40, 90)] }]), /fertiges Leadsheet/);
+});
+
+test('Deutsche Instrumentennamen, Mac-Umlaute und Liedname aus dem Pfad', () => {
+  const g = ['A-Gitarre', 'Akustikgitarre', 'Aco Gtr', 'Westerngitarre', 'AGits', 'E-Gitarre', 'EGITS', 'Hammond', 'Nord', 'Gitarre 2', 'Backing Vox'];
+  assert.deepEqual(detectGroups(g.map(x => x + '.wav')), ['ag', 'ag', 'ag', 'ag', 'ag', 'eg', 'eg', 'keys', 'keys', 'eg', 'vox']);
+  const n = ['Lied - Drums (Übe-Track).mp3', 'Drums.mp3', 'Bass.mp3', 'Click.mp3'];
+  assert.deepEqual([findMixes(n), findMixes(n.map(x => x.normalize('NFD')))], [[0], [0]]);
+  const p = d => ['AG', 'Bass'].map(f => `${d}/${f}.wav`);
+  assert.equal(songName(p('C-Dur/Mein Lied_C-Dur/Audio Files'), 'C-Dur'), 'Mein Lied C-Dur');
+  assert.equal(songName(['Alles tanzt/Drums/Kick.wav', 'Alles tanzt/Gitarren/AG.wav'], 'Alles tanzt'), 'Alles tanzt');
+  assert.equal(songName(p('C-Dur'), 'C-Dur'), 'C-Dur'); assert.equal(songName(['AG.wav'], ''), 'Lied');
 });

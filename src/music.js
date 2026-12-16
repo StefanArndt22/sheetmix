@@ -28,8 +28,11 @@ export function parseKey(s) {
 }
 export const keyLabel = s => { const k = parseKey(s); return k ? noteStr(k.tonic) + (k.minor ? '-Moll' : '-Dur') : (s || ''); };
 
-const SUFFIX = /^(?:maj|min|dim|aug|sus|add|omit|no|alt|[mM°øo+\-#b♯♭(),\d])*$/;
-export function parseChord(s) {
+const SUFFIX = /^(?:maj|ma(?=\d)|min|dim|aug|sus|add|omit|no|alt|[mM°øoΔ△*+\-#b♯♭(),\d])*$/;
+// loose: für Stellen, an denen sicher ein Akkord steht ([am], | am |). Versteht auch klein geschriebenes
+// Moll und das deutsche H. Im Fließtext wäre "am" sonst ein Akkord.
+export function parseChord(s, loose = false) {
+  if (loose) s = s.trim().replace(/^([a-h])(?=[#b♯♭]?m(?!aj))/, c => c.toUpperCase()).replace(/^H(?![#b♯♭])/, 'B').replace(/\/H$/, '/B');
   const m = /^([A-G][#b♯♭]?)([^/]*)(?:\/([A-G][#b♯♭]?)|(\/\d+))?$/.exec(s.trim());
   if (!m) return null;
   const suffix = m[2] + (m[4] || '');
@@ -51,7 +54,9 @@ function fromDegree({ d, a }, ref) {
 // Liefert die Teile eines Akkords: { t: Text, sup: hochgestellt }
 // target = Tonartname oder 'nr' für Stufen
 export function chordParts(str, from, target) {
-  const c = parseChord(str);
+  const inner = /^\((.+)\)$/.exec(str.trim())?.[1];
+  if (inner && parseChord(inner, true)) return [{ t: '(' }, ...chordParts(inner, from, target), { t: ')' }];
+  const c = parseChord(str, true);
   if (!c) return [{ t: str }];
   const k = parseKey(from), t = target === 'nr' ? null : parseKey(target);
   const name = n => {
@@ -59,7 +64,7 @@ export function chordParts(str, from, target) {
     const g = degree(n, k.ref);
     return target === 'nr' ? accStr(g.a) + (g.d + 1) : t ? noteStr(fromDegree(g, t.ref)) : noteStr(n);
   };
-  const m = /^(m(?!aj)(?:in)?)?(.*)$/.exec(c.suffix);
+  const m = /^(m(?!aj|a\d)(?:in)?)?(.*)$/.exec(c.suffix);
   const parts = [{ t: name(c.root) + (m[1] ? 'm' : '') }];
   if (m[2]) parts.push({ t: m[2], sup: true });
   if (c.bass) parts.push({ t: '/' + name(c.bass) });

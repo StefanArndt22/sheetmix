@@ -21,6 +21,9 @@ function rows(items, tol) {
 export function songFromPages(pages) {
   const s = emptySong(), body = [];
   let seenKey = false;
+  // Fertige Leadsheets (eigene Vorlage) haben statt der SongSelect-Zeile eine Kopftabelle
+  const start = rows(pages[0]?.items ?? [], 1.5).slice(0, 8).map(r => join(r.items));
+  if (!start.some(t => KEY.test(t)) && /Takt\s*\d/.test(start.join(' ')) && /Tempo/.test(start.join(' '))) throw new Error('Das ist schon ein fertiges Leadsheet und lässt sich nicht zurückverwandeln. Bitte das Akkord-PDF aus SongSelect nehmen.');
   for (const [n, pg] of pages.entries()) {
     const all = rows(pg.items, 1.5);
     let top = -1, bottom = Infinity;
