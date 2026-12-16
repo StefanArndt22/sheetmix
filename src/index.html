@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SheetMix</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<aside id="panel">
+  <h1>SheetMix</h1>
+  <nav aria-label="Bereich"><button data-m="sheets">Sheets</button><button data-m="tracks">Übe-Tracks</button></nav>
+  <div class="sheets">
+  <label id="drop" class="drop" tabindex="0">
+    <input type="file" id="file" accept=".pdf,.cho,.pro,.chopro,.crd,.txt">
+    <strong>SongSelect-PDF hierher ziehen</strong>
+    <span>oder klicken und auswählen (PDF aus dem Reiter „Akkorde“, auch ChordPro)</span>
+  </label>
+  <p id="msg" role="status"></p>
+
+  <div class="row" id="lib">
+    <select id="songs" aria-label="Gespeicherte Lieder"></select>
+    <button id="del" class="quiet">Löschen</button>
+  </div>
+
+  <div id="edit" hidden>
+    <fieldset class="keys">
+      <legend>Tonarten</legend>
+      <div id="keys"></div>
+      <p class="hint">Das Blatt mit Stufen ist immer dabei.</p>
+    </fieldset>
+
+    <div class="actions">
+      <button id="pdf" class="main">Alle als PDF</button>
+      <button id="docx" class="main">Alle als Word</button>
+    </div>
+
+    <fieldset>
+      <legend>Kopfzeile</legend>
+      <label class="f wide">Titel<input id="title"></label>
+      <label class="f">Original-Tonart<input id="key" size="4"></label>
+      <label class="f">Takt<input id="time" size="4"></label>
+      <label class="f">Tempo<input id="tempo" size="4"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Layout</legend>
+      <label class="f">Spalten<select id="columns"><option value="auto">automatisch</option><option value="1">1 Spalte</option><option value="2">2 Spalten</option></select></label>
+      <label class="f">Größte Schrift<select id="maxSize"><option>14</option><option>13</option><option selected>12</option><option>11</option><option>10</option><option>9</option></select></label>
+      <label class="check"><input type="checkbox" id="bars"> Roter Strich vor Akkorden über dem Text</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Lied bearbeiten</legend>
+      <div class="chips" id="chips"></div>
+      <textarea id="body" spellcheck="false" wrap="off" aria-label="Liedtext mit Akkorden"></textarea>
+      <p class="hint"><code># CHORUS</code> beginnt einen Abschnitt, <code>[G]</code> setzt einen Akkord vor die Silbe, <code>| G | C |</code> ist eine Taktzeile. Akkorde immer in der Original-Tonart schreiben. Ein Klick auf einen Abschnitt oben fügt seine Überschrift an der Schreibmarke ein.</p>
+    </fieldset>
+  </div>
+  </div>
+
+  <div class="tracks">
+    <label class="drop" tabindex="0">
+      <input type="file" id="folder" webkitdirectory multiple>
+      <strong>Ordner mit Einzelspuren hierher ziehen</strong>
+      <span>oder klicken und auswählen (eine Datei je Instrument). Die Spuren bleiben auf deinem Rechner.</span>
+    </label>
+    <p id="tmsg" role="status"></p>
+    <div id="tedit" hidden>
+      <fieldset><label class="f wide">Lied<input id="tsong"></label></fieldset>
+      <fieldset>
+        <legend>Lautstärke</legend>
+        <label class="slider"><span>Instrument lauter als der Rest <output id="diffv"></output></span><input type="range" id="diff" min="0" max="24" value="10"></label>
+        <label class="slider"><span>Click und Guide <output id="cuev"></output></span><input type="range" id="cue" min="-30" max="6" value="-6"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Übe-Tracks für</legend>
+        <div id="targets"></div>
+      </fieldset>
+      <div class="actions"><button id="build" class="main"></button></div>
+    </div>
+  </div>
+</aside>
+<main id="mixer" class="tracks">
+  <p class="empty" id="tempty">Noch keine Spuren geladen.</p>
+  <div id="tmain" hidden>
+    <section class="card">
+      <h2>Spuren</h2>
+      <p class="hint">Das Instrument wird am Dateinamen erkannt. Bitte kurz prüfen und bei Bedarf ändern. Die Lautstärke gilt in allen Übe-Tracks, ganz links ist die Spur stumm.</p>
+      <table class="stems"><thead><tr><th>Datei</th><th>Instrument</th><th>Lautstärke</th><th></th></tr></thead><tbody id="stems"></tbody></table>
+    </section>
+    <section class="card">
+      <div class="bar"><h2>Fertige Übe-Tracks</h2><span class="info warn" id="stale" hidden>Einstellungen geändert, bitte neu erstellen</span><button id="zip" hidden>Alle als ZIP</button></div>
+      <div id="results"></div>
+    </section>
+  </div>
+</main>
+<main id="preview" class="sheets"><p class="empty">Noch kein Lied geladen.</p></main>
+<script type="module">/*JS*/</script>
+</body>
+</html>

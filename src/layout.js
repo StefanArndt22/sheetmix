@@ -1,0 +1,178 @@
+// Setzt einen Song auf A4. Liefert Positionen in Punkt, die Vorschau/PDF und Word gemeinsam nutzen.
+import { chordParts } from './music.js';
+import { parseBody } from './song.js';
+
+// Maße aus "Leadsheet Vorlage 2025.dotx"
+export const PAGE = { w: 595.3, h: 841.9, left: 45.75, right: 37.45, top: 81, bottom: 31, gap: 35.4 };
+const TEXT_W = PAGE.w - PAGE.left - PAGE.right;
+const BODY_H = PAGE.h - PAGE.top - PAGE.bottom;
+export const colWidth = cols => (cols === 1 ? TEXT_W : (TEXT_W - PAGE.gap) / 2);
+
+export const CHORD = 11.5 / 12;   // Akkordgröße relativ zum Text
+export const SUP = 0.65;
+export const BAR = 0.603;         // Breite des Strichs (Symbol F0BD) in em
+const LH = 1.22, GAP = 1.0, MIN = 8;
+
+// measure(text, art) -> Breite bei Schriftgröße 1; art: lyric | head | chord
+export function layoutSong(song, target, opts, measure) {
+  const sections = parseBody(song.body).map(s => ({ name: s.name, blocks: s.blocks.map(b => prepare(b, song.key, target, opts, measure)) }));
+  const max = opts.maxSize || 12;
+  const colsList = opts.columns === 'auto' ? [1, 2] : [+opts.columns];
+  let best = null;
+  for (const cols of colsList) for (const wrap of [false, true]) for (const split of [false, true]) {
+    // Word kennt nur halbe Schriftgrade, deshalb 0,5er-Schritte
+    for (let size = max; size >= MIN; size -= 0.5) {
+      const flow = compose(sections, size, cols, wrap, split, measure);
+      if (!flow || flow.length > cols) continue;
+      // Eine Spalte bevorzugen, solange sie höchstens einen halben Punkt Schriftgröße kostet
+      const score = size - (wrap ? 1 : 0) - (split ? 0.7 : 0) - (cols === 2 ? 0.6 : 0);
+      if (!best || score > best.score) best = { score, size, cols, flow, wrap, split };
+      break;
+    }
+  }
+  if (!best) {
+    // Passt auch klein nicht auf eine Seite: lesbar auf mehrere Seiten verteilen
+    const cols = opts.columns === 'auto' ? 2 : +opts.columns, start = Math.min(max, 10);
+    for (let size = start; size >= MIN && !best; size -= 0.5) {
+      const flow = compose(sections, size, cols, false, true, measure);
+      if (flow) best = { size, cols, flow };
+    }
+    best ??= { size: start, cols, flow: compose(sections, start, cols, true, true, measure) };
+  }
+  if (best.cols === 2 && best.flow.length <= 2) best.flow = balance(sections, best, measure);
+  const pages = [];
+  for (let i = 0; i < Math.max(1, best.flow.length); i += best.cols) pages.push(best.flow.slice(i, i + best.cols));
+  return { size: best.size, cols: best.cols, pages };
+}
+
+// Zeile in unteilbare Einheiten (Wörter samt Akkorden) zerlegen
+function prepare(b, key, target, opts, measure) {
+  const chord = (str, bar) => {
+    const parts = /^(?:%|\/{1,4}|\.|N\.?C\.?)$/i.test(str) ? [{ t: str }] : chordParts(str, key, target);
+    return { parts, bar, w: CHORD * ((bar ? BAR : 0) + parts.reduce((n, p) => n + measure(p.t, 'chord') * (p.sup ? SUP : 1), 0)) };
+  };
+  if (b.type === 'bars') {
+    const toks = b.tokens.slice();
+    if (toks.at(-1)?.bar === '|') toks.pop();
+    const cells = [];
+    let bar = false;
+    for (const t of toks) {
+      if (t.bar === '|' || t.bar === '||') { bar = true; continue; }
+      if (t.bar) { cells.push({ chord: { parts: [{ t: t.bar }], bar: false, w: CHORD * measure(t.bar, 'chord') } }); continue; }
+      if (t.chord) { cells.push({ chord: chord(t.chord, bar), bar }); bar = false; } else cells.push({ text: t.text, w: measure(t.text, 'lyric') });
+    }
+    return { type: 'bars', cells };
+  }
+  const atoms = [];
+  let glue = false;
+  for (const s of b.segs) {
+    let ch = s.chord !== null ? chord(s.chord, opts.bars) : null;
+    const words = s.text.match(/\S+\s*|^\s+/g) || [];
+    if (ch && (!words.length || /^\s/.test(words[0]))) {
+      // Akkord ohne Silbe darunter: steht frei vor dem nächsten Wort bzw. am Zeilenende
+      put({ chord: ch, text: '', w: 0, free: true }, glue);
+      ch = null; glue = false;
+      if (words.length) words.shift();
+    } else if (words.length && /^\s/.test(words[0])) { words.shift(); glue = false; }
+    for (const w of words) {
+      const text = w.replace(/\s+$/, '');
+      put({ chord: ch, text, w: measure(text, 'lyric'), space: w !== text }, glue);
+      glue = w === text; ch = null;
+    }
+  }
+  function put(item, glued) { if (glued && atoms.length) atoms.at(-1).push(item); else atoms.push([item]); }
+  return { type: 'pair', atoms, space: measure(' ', 'lyric'), chords: atoms.some(a => a.some(i => i.chord)) };
+}
+
+function rowsOf(b, size, width, wrap) {
+  const rows = [];
+  if (b.type === 'bars') {
+    const cell = 2.95 * size;
+    let row = null, x = 0;
+    for (const c of b.cells) {
+      const w = (c.chord ? c.chord.w : c.w) * size;
+      if (!row || (x + w > width && x > 0)) { rows.push(row = { chords: [], lyric: [], h: LH * size, kind: 'bars' }); x = 0; }
+      if (c.chord) row.chords.push({ x, ...c.chord }); else row.lyric.push({ x, text: c.text });
+      x += Math.max(w + 0.45 * size, c.bar ? cell : 0);
+    }
+    return rows;
+  }
+  let row, x, cx, pendingSpace;
+  const fresh = () => { rows.push(row = { chords: [], lyric: [], h: LH * size * (b.chords ? 2 : 1), kind: b.chords ? 'pair' : 'text' }); x = cx = 0; pendingSpace = 0; };
+  const place = atom => {
+    const put = { chords: [], lyric: [] };
+    let nx = x + pendingSpace, ncx = cx, space = 0, end = 0;
+    for (const it of atom) {
+      if (it.chord) {
+        nx = Math.max(nx, ncx);
+        put.chords.push({ x: nx, ...it.chord });
+        ncx = nx + (it.chord.w + 0.3) * size;
+        end = Math.max(end, nx + it.chord.w * size);
+        if (it.free) nx = ncx;
+      }
+      if (it.text) { const from = nx; nx += it.w * size; put.lyric.push({ x: from, text: it.text, end: nx }); end = Math.max(end, nx); }
+      space = it.space ? b.space * size : 0;
+    }
+    return { put, nx, ncx, space, end };
+  };
+  fresh();
+  for (const atom of b.atoms) {
+    let p = place(atom);
+    if (p.end > width) {
+      if (!wrap) return null;
+      if (x > 0) { fresh(); p = place(atom); }
+      if (p.end > width && atom.length === 1 && !wrap) return null;
+    }
+    row.chords.push(...p.put.chords);
+    for (const l of p.put.lyric) {
+      const prev = row.lyric.at(-1);
+      // zusammenhängenden Text als ein Stück führen
+      if (prev && Math.abs(prev.end + pendingSpace - l.x) < 0.01) { prev.text += (pendingSpace ? ' ' : '') + l.text; } else row.lyric.push({ x: l.x, text: l.text });
+      row.lyric.at(-1).end = l.end;
+      pendingSpace = 0;
+    }
+    x = p.nx; cx = p.ncx; pendingSpace = p.space;
+  }
+  return rows;
+}
+
+// Zwei Spalten gleichmäßig füllen: kleinste Spaltenhöhe suchen, bei der noch alles in zwei Spalten passt
+function balance(sections, { size, wrap, split, flow }, measure) {
+  for (let limit = BODY_H * 0.1; limit < BODY_H; limit += 6) {
+    const f = compose(sections, size, 2, wrap, split, measure, limit);
+    if (f && f.length <= 2) return f;
+  }
+  return flow;
+}
+
+// Verteilt die Abschnitte auf Spalten. split = Abschnitte dürfen umbrechen.
+function compose(sections, size, cols, wrap, split, measure, limit = BODY_H) {
+  const width = colWidth(cols) - 1.5, columns = [];
+  let col = null, y = 0;
+  const next = () => { columns.push(col = []); y = 0; };
+  next();
+  const add = (row, gap) => { col.push({ ...row, y: y + gap, gap }); y += gap + row.h; };
+  for (const s of sections) {
+    const blocks = [];
+    for (const b of s.blocks) { const r = rowsOf(b, size, width, wrap); if (!r) return null; blocks.push(r); }
+    const head = s.name ? [{ kind: 'head', text: s.name, h: LH * size, chords: [], lyric: [] }] : [];
+    if (head.length && measure(s.name, 'head') * size > width) return null;
+    const high = rs => rs.reduce((n, r) => n + r.h, 0);
+    const total = high(head) + blocks.reduce((n, r) => n + high(r), 0);
+    const gap = () => (col.length ? GAP * size : 0);
+    if (y + gap() + total <= limit) { let g = gap(); for (const r of [...head, ...blocks.flat()]) { add(r, g); g = 0; } continue; }
+    if (!split || total <= limit * 0.25) {
+      if (total > limit) return null;
+      next();
+      for (const r of [...head, ...blocks.flat()]) add(r, 0);
+      continue;
+    }
+    const units = blocks.length ? [[...head, ...blocks[0]], ...blocks.slice(1)] : [head];
+    units.forEach((u, i) => {
+      let g = i ? 0 : gap();
+      if (y + g + high(u) > limit) { next(); g = 0; }
+      for (const r of u) { add(r, g); g = 0; }
+    });
+  }
+  return columns.filter(c => c.length);
+}

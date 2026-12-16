@@ -1,0 +1,73 @@
+// Mischlogik: Instrumente erkennen, Lautstärken berechnen, Spuren summieren.
+import { readFrames } from './wav.js';
+
+// player: bekommt standardmäßig einen eigenen Übe-Track. cue: Click und Ansagen
+export const GROUPS = [
+  { id: 'drums', name: 'Drums', player: true }, { id: 'bass', name: 'Bass', player: true }, { id: 'keys', name: 'Keys', player: true },
+  { id: 'ag', name: 'Akustikgitarre', player: true }, { id: 'eg', name: 'E-Gitarre', player: true }, { id: 'vox', name: 'Vocals', player: true },
+  { id: 'perc', name: 'Percussion/Loops' }, { id: 'synth', name: 'Synth/Pads' }, { id: 'other', name: 'Sonstiges' },
+  { id: 'click', name: 'Click', cue: true }, { id: 'guide', name: 'Guide/Cues', cue: true },
+];
+export const groupOf = id => GROUPS.find(g => g.id === id);
+
+const RULES = [
+  ['click', /\b(click|klick|clk|metronom\w*|metro)\b/],
+  ['guide', /\b(guides?|cues?|count ?(in|off)?|ansagen?|talkback|voice ?over)\b/],
+  ['drums', /\b(bass ?drum|kick\w*|bd|snare\w*|sn|toms?|hi ?hats?|hats?|hh|overheads?|oh|cymbals?|drums?|drum ?kit|schlagzeug)\b/],
+  ['perc', /\b(perc\w*|shakers?|tamb\w*|claps?|loops?|cajon|conga\w*|beats?)\b/],
+  ['bass', /\b(bass|sub ?bass|synth ?bass|bs|bassgitarre|e ?bass)\b/],
+  ['ag', /\b(ag|a ?g(tr|it|tar)|aku\w*|acou?s\w*|akustik\w*|ac ?g(tr|uitar)?|acg)\b/],
+  ['vox', /\b(vox|voc(al)?s?|bgvs?|bvs?|choir|chor|lead ?v\w*|gesang|stimmen?|alto?|tenor|sopran\w*|harmony|harmonies|singer)\b/],
+  ['keys', /\b(keys?|keyboards?|piano|pno|klavier|organ|orgel|rhodes|wurli\w*|ep|e ?piano|grand)\b/],
+  ['eg', /\b(eg|e ?g(tr|it|tar)|elec\w*|el ?g(tr|uitar)?|gtrs?|guitars?|gitarren?|lead ?g\w*|rhythm ?g\w*)\b/],
+  ['synth', /\b(synths?|pads?|arps?|lead|ambient|atmos?|drone|swells?)\b/],
+];
+const words = s => s.replace(/\.[^.]+$/, '').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+
+// Wörter, die in allen Dateinamen stehen (Liedtitel, Tonart), dürfen die Erkennung nicht stören
+export function detectGroups(names) {
+  const w = names.map(n => words(n).split(' '));
+  const common = names.length > 2 ? new Set(w[0].filter(x => w.every(a => a.includes(x)))) : new Set();
+  return w.map(a => {
+    const s = a.filter(x => !common.has(x)).join(' ');
+    return (RULES.find(([, re]) => re.test(s)) || ['other'])[0];
+  });
+}
+
+const lin = db => 10 ** (db / 20);
+export const MUTE = -30;
+// Das Übe-Instrument bleibt auf 0 dB, der Rest wird um "diff" abgesenkt
+export const gainsFor = (target, stems, { diff, cue }) => stems.map(s => {
+  const g = groupOf(s.group);
+  if (s.level <= MUTE || (g.cue && cue <= MUTE)) return 0;
+  return lin(s.level + (s.group === target ? 0 : g.cue ? cue : -diff));
+});
+
+const BLOCK = 1152 * 200;
+// Ruft onBlock mit den fertig gemischten Summen je Mix auf. gains[mix][spur]
+export async function mixDown(stems, gains, from, to, onBlock) {
+  for (let pos = from; pos < to; pos += BLOCK) {
+    const n = Math.min(BLOCK, to - pos), sums = gains.map(() => [new Float32Array(n), new Float32Array(n)]);
+    for (const [k, s] of stems.entries()) {
+      if (gains.every(g => !g[k])) continue;
+      const b = await readFrames(s, pos, n);
+      if (!b) continue;
+      gains.forEach((g, m) => {
+        const f = g[k], [L, R] = sums[m];
+        if (f) for (let i = 0; i < b.n; i++) { L[i] += b.L[i] * f; R[i] += b.R[i] * f; }
+      });
+    }
+    await onBlock(sums, pos + n);
+  }
+}
+
+export async function peaks(stems, gains, from, to, progress) {
+  const top = gains.map(() => 0);
+  await mixDown(stems, gains, from, to, (sums, pos) => {
+    sums.forEach((c, m) => { for (const ch of c) for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > top[m]) top[m] = a; } });
+    progress?.((pos - from) / (to - from));
+  });
+  return top;
+}
+// Auf -1 dB aussteuern: nie übersteuern, leise Mischungen um höchstens 12 dB anheben
+export const scaleFor = peak => (peak ? Math.min(lin(-1) / peak, 4) : 1);

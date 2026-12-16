@@ -1,0 +1,96 @@
+// Textformat der App: "# ABSCHNITT", Akkorde in [Klammern] vor der Silbe,
+// reine Akkordzeilen mit Taktstrichen: "| F | Bb | C |"
+import { parseChord } from './music.js';
+
+const BAR = /^(?:\|{1,2}:?|:\|{1,2}:?|\|\]|%|\/{1,4}|\.)$/;
+const isBar = t => /^[|:\]]+$/.test(t);
+
+export function parseBody(text) {
+  const sections = [];
+  let cur = null;
+  const open = name => sections.push(cur = { name, blocks: [] });
+  for (const raw of (text || '').replace(/\r/g, '').split('\n')) {
+    const line = raw.trimEnd();
+    if (!line.trim()) continue;
+    const h = /^\s*#\s*(.*)$/.exec(line);
+    if (h) { open(h[1].trim()); continue; }
+    if (!cur) open('');
+    cur.blocks.push(parseLine(line));
+  }
+  return sections;
+}
+
+export function parseLine(line) {
+  const segs = [];
+  let last = 0, chord = null;
+  for (const m of line.matchAll(/\[([^\]]+)\]/g)) {
+    const text = line.slice(last, m.index);
+    if (chord !== null || text) segs.push({ chord, text });
+    chord = m[1].trim(); last = m.index + m[0].length;
+  }
+  segs.push({ chord, text: line.slice(last) });
+  const hasText = segs.some(s => /[^\s|]/.test(s.text));
+  if (segs.some(s => s.chord !== null) && hasText) return { type: 'pair', segs };
+
+  const tokens = tokenize(line.replace(/\[([^\]]+)\]/g, ' $1 '));
+  const ok = tokens.some(t => t.chord) && tokens.every(t => !t.text || /^[(x\d×]/i.test(t.text));
+  if (ok) return { type: 'bars', tokens };
+  return { type: 'pair', segs: [{ chord: null, text: line.trim() }] };
+}
+
+function tokenize(line) {
+  const out = [];
+  for (const m of line.replace(/(:?\|+:?)/g, ' $1 ').matchAll(/\([^)]*\)|\S+/g)) {
+    const t = m[0];
+    if (BAR.test(t)) out.push(isBar(t) ? { bar: t } : { chord: t });
+    else if (parseChord(t) || /^N\.?C\.?$/i.test(t)) out.push({ chord: t });
+    else out.push({ text: t });
+  }
+  return out;
+}
+
+// Abschnittsnamen auf die Schreibweise der Vorlage bringen
+const NAMES = [
+  [/^(?:VERSE|STROPHE|VERS)\b/, 'VERS'], [/^(?:REFRAIN|REF|CHORUS)\b/, 'CHORUS'],
+  [/^(?:PRE[\s-]?CHORUS|PRE[\s-]?REFRAIN|VORREFRAIN)\b/, 'PRE-CHORUS'],
+  [/^(?:ZWISCHENSPIEL|INTERLUDE|TURNAROUND)\b/, 'INTERLUDE'], [/^(?:VORSPIEL|EINLEITUNG|INTRO)\b/, 'INTRO'],
+  [/^(?:NACHSPIEL|SCHLUSS|ENDING|ENDE|OUTRO)\b/, 'OUTRO'], [/^(?:INSTRUMENTAL)\b/, 'INSTRUMENTAL'], [/^BRIDGE\b/, 'BRIDGE'],
+];
+export function sectionName(s) {
+  const u = s.trim().replace(/:$/, '').toUpperCase().replace(/ẞ/g, 'SS');
+  for (const [re, to] of NAMES) if (re.test(u)) return u.replace(re, to);
+  return u;
+}
+export const looksLikeSection = s => NAMES.some(([re]) => re.test(s.trim().toUpperCase())) && s.trim().split(/\s+/).length <= 4;
+
+export const emptySong = () => ({ title: '', key: '', tempo: '', time: '', authors: '', ccli: '', copyright: '', license: '', body: '' });
+
+// ChordPro (.cho/.pro/.txt) einlesen
+export function parseChordPro(src) {
+  const s = emptySong(), out = [];
+  for (const raw of src.replace(/\r/g, '').split('\n')) {
+    const m = /^\s*\{\s*([^:}]+?)\s*(?::\s*(.*?))?\s*\}?\s*$/.exec(raw);
+    if (!raw.trim().startsWith('{') || !m) {
+      const c = /CCLI(?:[- ]?(?:Song|Lied\w*))?\s*(?:#|Nr\.?)\s*(\d+)/i.exec(raw);
+      if (c && !raw.includes('[')) { /Licen[sc]e|Lizenz/i.test(raw) ? s.license = c[1] : s.ccli = c[1]; continue; }
+      if (!/^\s*#/.test(raw) || looksLikeSection(raw.replace(/^\s*#/, ''))) out.push(raw);
+      continue;
+    }
+    const k = m[1].toLowerCase(), v = (m[2] || '').replace(/^\[|\]$/g, '');
+    if (k === 'title' || k === 't') s.title = v;
+    else if (k === 'key') s.key = v;
+    else if (k === 'tempo') s.tempo = v;
+    else if (k === 'time') s.time = v;
+    else if (k === 'artist' || k === 'composer' || k === 'subtitle' || k === 'st') s.authors ||= v;
+    else if (k === 'copyright') s.copyright = v;
+    else if (k === 'ccli') s.ccli = v;
+    else if (/^(c|comment|ci|cb)$/.test(k) && v) out.push('', '# ' + sectionName(v));
+    else if (/^(start_of_|so)/.test(k)) {
+      const d = { v: 'VERS', c: 'CHORUS', b: 'BRIDGE' }[k.replace(/^start_of_|^so/, '')[0]];
+      if (v || d) out.push('', '# ' + sectionName(v || d));
+    }
+  }
+  s.body = tidy(out.join('\n'));
+  return s;
+}
+export const tidy = t => t.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
