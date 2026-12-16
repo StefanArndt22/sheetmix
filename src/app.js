@@ -218,6 +218,16 @@ let last = null;
 try { last = localStorage.getItem(MODE); } catch { /* siehe oben */ }
 mode(['tracks', 'md'].includes(last) ? last : 'sheets');
 
+// Hell oder dunkel; den Startwert setzt das Skript im Kopf der Seite
+const root = document.documentElement;
+const themeLabel = () => { $('theme').title = $('theme').ariaLabel = root.dataset.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'; };
+$('theme').onclick = () => {
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('sheetmaker.theme', root.dataset.theme); } catch { /* gilt dann nur bis zum Schließen */ }
+};
+new MutationObserver(themeLabel).observe(root, { attributeFilter: ['data-theme'] });
+themeLabel();
+
 const over = on => document.querySelectorAll('.drop').forEach(d => d.classList.toggle('over', on));
 addEventListener('dragover', e => { e.preventDefault(); over(true); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) over(false); });
