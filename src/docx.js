@@ -1,6 +1,6 @@
 // Füllt die Wordvorlage. Kopf, Seitenränder und Formate kommen aus der .dotx.
 import JSZip from 'jszip';
-import { CHORD, SUP, PAGE } from './layout.js';
+import { CHORD, SUP, PAGE, CUE } from './layout.js';
 import { creditLines } from './render.js';
 
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -10,26 +10,34 @@ const txt = t => `<w:t xml:space="preserve">${esc(t)}</w:t>`;
 const sz = pt => `<w:sz w:val="${half(pt)}"/><w:szCs w:val="${half(pt)}"/>`;
 const chordRpr = (pt, sup) => `<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:b/><w:noProof/><w:color w:val="FF0000"/>${sz(pt)}${sup ? '<w:vertAlign w:val="superscript"/>' : ''}</w:rPr>`;
 const TAB = '<w:r><w:tab/></w:r>';
+const BLUE = '1F4E9E';
 
-function para(h, gap, tabs, runs, brk) {
-  const t = [...new Set(tabs.map(tw))].filter(v => v > 0);
-  return `<w:p><w:pPr>${t.length ? `<w:tabs>${t.map(v => `<w:tab w:val="left" w:pos="${v}"/>`).join('')}</w:tabs>` : ''}<w:spacing w:before="${tw(gap)}" w:after="0" w:line="${tw(h)}" w:lineRule="exact"/></w:pPr>${brk ? `<w:r><w:br w:type="${brk}"/></w:r>` : ''}${runs}</w:p>`;
+// cue: undefined = Blatt ohne Cue-Spalte, sonst { text, size }
+function para(h, gap, tabs, runs, brk, cue) {
+  if (cue?.text) { tabs = [...tabs, CUE.x]; runs += `${TAB}<w:r><w:rPr><w:b/><w:color w:val="${BLUE}"/>${sz(cue.size)}</w:rPr>${txt(cue.text)}</w:r>`; }
+  const t = [...new Set(tabs.map(tw))].filter(v => v > 0).sort((a, b) => a - b).map(v => `<w:tab w:val="left" w:pos="${v}"/>`);
+  if (cue) t.splice(cue.text ? -1 : t.length, 0, `<w:tab w:val="bar" w:pos="${tw(CUE.x - CUE.gap / 2)}"/>`);
+  return `<w:p><w:pPr>${t.length ? `<w:tabs>${t.join('')}</w:tabs>` : ''}<w:spacing w:before="${tw(gap)}" w:after="0" w:line="${tw(h)}" w:lineRule="exact"/></w:pPr>${brk ? `<w:r><w:br w:type="${brk}"/></w:r>` : ''}${runs}</w:p>`;
 }
 
 function rowXml(r, size, brk) {
+  const cue = i => (r.cueLines ? { text: r.cueLines[i], size } : undefined);
+  return mainXml(r, size, brk, cue) + (r.extra || []).map(text => para(r.kind === 'pair' ? r.h / 2 : r.h, 0, [], '', null, { text, size })).join('');
+}
+function mainXml(r, size, brk, cue) {
   const cs = half(size * CHORD) / 2, plain = `<w:rPr>${sz(size)}</w:rPr>`;
   const lh = r.kind === 'pair' ? r.h / 2 : r.h;
-  if (r.kind === 'head') return para(lh, r.gap, [], `<w:r><w:rPr><w:b/><w:bCs/>${sz(size)}</w:rPr>${txt(r.text)}</w:r>`, brk);
+  if (r.kind === 'head') return para(lh, r.gap, [], `<w:r><w:rPr><w:b/><w:bCs/>${sz(size)}</w:rPr>${txt(r.text)}</w:r>`, brk, cue(0));
   const chordRuns = c => (c.bar ? `<w:r>${chordRpr(cs)}<w:sym w:font="Symbol" w:char="F0BD"/></w:r>` : '') + c.parts.map(p => `<w:r>${chordRpr(cs, p.sup)}${txt(p.t)}</w:r>`).join('');
   const lyricRun = l => `<w:r>${plain}${txt(l.text)}</w:r>`;
   const line = cells => cells.map(c => (c.x > 0.02 ? TAB : '') + c.xml).join('');
   const chords = r.chords.map(c => ({ x: c.x, xml: chordRuns(c) })), lyric = r.lyric.map(l => ({ x: l.x, xml: lyricRun(l) }));
-  if (r.kind === 'bars') { const all = [...chords, ...lyric].sort((a, b) => a.x - b.x); return para(lh, r.gap, all.map(c => c.x), line(all), brk); }
-  if (r.kind === 'text') return para(lh, r.gap, lyric.map(c => c.x), line(lyric), brk);
-  return para(lh, r.gap, chords.map(c => c.x), line(chords), brk) + para(lh, 0, lyric.map(c => c.x), line(lyric));
+  if (r.kind === 'bars') { const all = [...chords, ...lyric].sort((a, b) => a.x - b.x); return para(lh, r.gap, all.map(c => c.x), line(all), brk, cue(0)); }
+  if (r.kind === 'text') return para(lh, r.gap, lyric.map(c => c.x), line(lyric), brk, cue(0));
+  return para(lh, r.gap, chords.map(c => c.x), line(chords), brk, cue(0)) + para(lh, 0, lyric.map(c => c.x), line(lyric), null, cue(1));
 }
 
-export async function buildDocx(templateBytes, song, label, lay) {
+export async function buildDocx(templateBytes, song, label, lay, note) {
   const zip = await JSZip.loadAsync(templateBytes);
   const edit = async (f, fn) => zip.file(f, fn(await zip.file(f).async('string')));
 
@@ -37,8 +45,8 @@ export async function buildDocx(templateBytes, song, label, lay) {
     .replace('</Types>', '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'));
   await edit('word/_rels/document.xml.rels', x => x.replace('</Relationships>', '<Relationship Id="rIdFoot" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>'));
 
-  // Kopftabelle: 0 Tonart, 1 Titel, 3 Takt, 7 Tempo
-  const cell = { 0: label, 1: song.title, 3: song.time, 7: song.tempo ? song.tempo + ' Bpm' : '' };
+  // Kopftabelle: 0 Tonart, 1 Titel, 3 Takt, 4 Feld unter der Tonart, 7 Tempo
+  const cell = { 0: label, 1: song.title, 3: song.time, 7: song.tempo ? song.tempo + ' Bpm' : '', ...(note && { 4: note }) };
   await edit('word/header1.xml', x => {
     let i = -1;
     return x.replace(/<w:tc>.*?<\/w:tc>/gs, tc => {

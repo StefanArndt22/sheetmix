@@ -9,8 +9,8 @@
 <body>
 <aside id="panel">
   <h1>SheetMix</h1>
-  <nav aria-label="Bereich"><button data-m="sheets">Sheets</button><button data-m="tracks">Übe-Tracks</button></nav>
-  <div class="sheets">
+  <nav aria-label="Bereich"><button data-m="sheets">Sheets</button><button data-m="md">MD Cues</button><button data-m="tracks">Übe-Tracks</button></nav>
+  <div class="song">
   <label id="drop" class="drop" tabindex="0">
     <input type="file" id="file" accept=".pdf,.cho,.pro,.chopro,.crd,.txt">
     <strong>SongSelect-PDF hierher ziehen</strong>
@@ -23,7 +23,18 @@
     <button id="del" class="quiet">Löschen</button>
   </div>
 
-  <div id="edit" hidden>
+  <div id="mdedit" class="md" hidden>
+    <fieldset>
+      <label class="f wide">Akkorde anzeigen in<select id="mdkey"></select></label>
+    </fieldset>
+    <div class="actions">
+      <button id="mdpdf" class="main">Als PDF</button>
+      <button id="mddocx" class="main">Als Word</button>
+    </div>
+    <p class="hint">Klicke rechts neben eine Überschrift oder Zeile und schreib deinen Cue, zum Beispiel „Piano only“. Mit Enter geht es zum nächsten Feld. Auf den Blättern im Reiter „Sheets“ stehen die Cues nicht.</p>
+  </div>
+
+  <div id="edit" class="sheets" hidden>
     <fieldset class="keys">
       <legend>Tonarten</legend>
       <div id="keys"></div>
@@ -54,7 +65,7 @@
       <legend>Lied bearbeiten</legend>
       <div class="chips" id="chips"></div>
       <textarea id="body" spellcheck="false" wrap="off" aria-label="Liedtext mit Akkorden"></textarea>
-      <p class="hint"><code># CHORUS</code> beginnt einen Abschnitt, <code>[G]</code> setzt einen Akkord vor die Silbe, <code>| G | C |</code> ist eine Taktzeile. Akkorde immer in der Original-Tonart schreiben. Ein Klick auf einen Abschnitt oben fügt seine Überschrift an der Schreibmarke ein.</p>
+      <p class="hint"><code># CHORUS</code> beginnt einen Abschnitt, <code>[G]</code> setzt einen Akkord vor die Silbe, <code>| G | C |</code> ist eine Taktzeile, <code>{Piano only}</code> am Zeilenende ist ein MD-Cue. Akkorde immer in der Original-Tonart schreiben. Ein Klick auf einen Abschnitt oben fügt seine Überschrift an der Schreibmarke ein.</p>
     </fieldset>
   </div>
   </div>
@@ -95,6 +106,7 @@
     </section>
   </div>
 </main>
+<main id="md" class="md"><p class="empty">Noch kein Lied geladen.</p></main>
 <main id="preview" class="sheets"><p class="empty">Noch kein Lied geladen.</p></main>
 <script type="module">/*JS*/</script>
 </body>

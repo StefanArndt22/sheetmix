@@ -3,6 +3,7 @@
 Web-App für Lobpreisbands. Läuft komplett im Browser, es wird nichts hochgeladen.
 
 - **Sheets:** Chordsheet-PDF aus SongSelect einlesen, in mehrere Tonarten und in Stufen umsetzen, als PDF oder Word ausgeben.
+- **MD Cues:** Eigenes Blatt für den MD, rechts neben jeder Zeile steht Platz für Ansagen wie „Piano only“.
 - **Übe-Tracks:** Aus einem Ordner mit Einzelspuren je Instrument eine MP3 mischen, in der das Instrument im Vordergrund steht.
 
 ## Als App auf dem Mac

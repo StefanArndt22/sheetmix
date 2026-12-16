@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import widths from './word-widths.json';
 import template from 'template';
 import { MAJOR_KEYS, MINOR_KEYS, parseKey, keyLabel } from './music.js';
-import { parseBody, parseChordPro } from './song.js';
+import { parseBody, parseChordPro, setCue } from './song.js';
 import { layoutSong } from './layout.js';
 import { renderPages } from './render.js';
 import { buildDocx, wordMeasure } from './docx.js';
@@ -43,7 +43,7 @@ async function importFile(f) {
     const s = /\.pdf$/i.test(f.name) ? songFromPages(await readPdf(new Uint8Array(await f.arrayBuffer()))) : parseChordPro(await f.text());
     if (!s.body) throw new Error('In der Datei wurde kein Lied gefunden.');
     const old = songs.find(x => (s.ccli && x.ccli === s.ccli) || (!s.ccli && x.title === s.title));
-    if (old && !confirm(`„${old.title}“ ist schon gespeichert. Mit der neuen Datei ersetzen? Deine Änderungen daran gehen verloren.`)) { open(old); say('Gespeicherte Fassung geöffnet.'); return; }
+    if (old && !confirm(`„${old.title}“ ist schon gespeichert. Mit der neuen Datei ersetzen? Deine Änderungen und MD-Cues dazu gehen verloren.`)) { open(old); say('Gespeicherte Fassung geöffnet.'); return; }
     if (old) songs = songs.filter(x => x !== old);
     const k = parseKey(s.key);
     if (k) s.key = k.name;
@@ -55,9 +55,9 @@ async function importFile(f) {
 
 function open(s) {
   song = s;
-  $('edit').hidden = !s;
+  $('edit').hidden = $('mdedit').hidden = !s;
   list();
-  if (!s) { $('preview').innerHTML = '<p class="empty">Noch kein Lied geladen.</p>'; return; }
+  if (!s) { $('preview').innerHTML = $('md').innerHTML = '<p class="empty">Noch kein Lied geladen.</p>'; return; }
   for (const f of FIELDS) $(f).value = s[f];
   $('columns').value = s.columns; $('maxSize').value = s.maxSize; $('bars').checked = s.bars;
   keys(); draw();
@@ -80,6 +80,7 @@ function keys() {
 }
 
 function draw() {
+  drawMd();
   const names = [...new Set(parseBody(song.body).map(s => s.name).filter(Boolean))];
   $('chips').replaceChildren(...[...names, ...['INTRO', 'INTERLUDE', 'OUTRO'].filter(n => !names.includes(n))].map(n => {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => insert(n); return b;
@@ -104,6 +105,45 @@ function draw() {
   }));
 }
 
+// Blatt für den MD: eine Spalte Text, rechts daneben die Cues
+const mdTarget = () => { const ts = targets(); return ts.find(t => t.id === song.mdKey) || ts[0]; };
+const mdLayout = m => layoutSong(song, mdTarget().id, { ...song, columns: '1', cues: true }, m);
+const mdName = () => `${song.title || 'Lied'} - MD Cues`.replace(/[\\/:*?"<>|]/g, ' ');
+function drawMd() {
+  const t = mdTarget();
+  $('mdkey').replaceChildren(...targets().map(x => new Option(x.label, x.id, false, x.id === t.id)));
+  $('md').innerHTML = `<div class="sheet last">${renderPages(song, t.label, mdLayout(measure), { note: 'MD Cues', cues: true })}</div>`;
+}
+const slots = () => [...$('md').querySelectorAll('.slot')];
+const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+let cueChanged = false;
+$('md').addEventListener('input', e => {
+  song.body = $('body').value = setCue(song.body, +e.target.dataset.line, e.target.value);
+  cueChanged = true; save();
+  if (e.target.scrollHeight > e.target.clientHeight) grow(e.target);
+});
+$('md').addEventListener('keydown', e => {
+  if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+  e.preventDefault();
+  const all = slots(), next = all[all.indexOf(e.target) + (e.shiftKey ? -1 : 1)];
+  if (e.key === 'Enter' && next) { next.focus(); next.select(); } else e.target.blur();
+});
+// Neu setzen, sobald ein Feld verlassen wird; das neu gewählte Feld behält den Fokus
+$('md').addEventListener('focusout', () => setTimeout(() => {
+  if (!cueChanged) return;
+  cueChanged = false;
+  const line = document.activeElement?.dataset?.line;
+  draw();
+  const el = line && slots().find(x => x.dataset.line === line);
+  if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }
+}));
+$('mdkey').onchange = e => { song.mdKey = e.target.value; save(); drawMd(); };
+$('mdpdf').onclick = () => { drawMd(); printAs(mdName()); };
+$('mddocx').onclick = async () => {
+  try { download(await buildDocx(template, song, mdTarget().label, mdLayout(wordMeasure(widths)), 'MD Cues'), mdName() + '.docx'); }
+  catch (e) { console.error(e); say('Die Word-Datei konnte nicht erstellt werden: ' + e.message, true); }
+};
+
 function setColumns(v) { song.columns = $('columns').value = v; save(); draw(); }
 
 function insert(name) {
@@ -120,10 +160,14 @@ function insert(name) {
 
 // PDF über den Druckdialog des Browsers; der Seitentitel wird zum Dateinamen
 function print(only, name) {
-  const title = document.title, els = [...document.querySelectorAll('.sheet')];
+  const els = [...$('preview').querySelectorAll('.sheet')];
   els.forEach(e => { e.classList.toggle('skip', !!only && e !== only); if (only) e.classList.toggle('last', e === only); });
+  printAs(name, () => els.forEach((e, i) => { e.classList.remove('skip'); e.classList.toggle('last', i === els.length - 1); }));
+}
+function printAs(name, after) {
+  const title = document.title;
   document.title = name;
-  window.addEventListener('afterprint', () => { document.title = title; els.forEach((e, i) => { e.classList.remove('skip'); e.classList.toggle('last', i === els.length - 1); }); }, { once: true });
+  window.addEventListener('afterprint', () => { document.title = title; after?.(); }, { once: true });
   window.print();
 }
 
@@ -168,14 +212,14 @@ function mode(m) {
 for (const b of tabs) b.onclick = () => mode(b.dataset.m);
 let last = null;
 try { last = localStorage.getItem(MODE); } catch { /* siehe oben */ }
-mode(last === 'tracks' ? 'tracks' : 'sheets');
+mode(['tracks', 'md'].includes(last) ? last : 'sheets');
 
 const over = on => document.querySelectorAll('.drop').forEach(d => d.classList.toggle('over', on));
 addEventListener('dragover', e => { e.preventDefault(); over(true); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) over(false); });
 addEventListener('drop', async e => {
   e.preventDefault(); over(false);
-  if (document.body.dataset.mode === 'sheets') { importFile(e.dataTransfer.files[0]); return; }
+  if (document.body.dataset.mode !== 'tracks') { importFile(e.dataTransfer.files[0]); return; }
   const { files, folder } = await filesFromDrop(e.dataTransfer);
   loadStems(files, folder);
 });

@@ -1,21 +1,31 @@
 // Textformat der App: "# ABSCHNITT", Akkorde in [Klammern] vor der Silbe,
-// reine Akkordzeilen mit Taktstrichen: "| F | Bb | C |"
+// reine Akkordzeilen mit Taktstrichen: "| F | Bb | C |",
+// MD-Cues in geschweiften Klammern am Ende einer Zeile: "# CHORUS {Piano only}"
 import { parseChord } from './music.js';
 
 const BAR = /^(?:\|{1,2}:?|:\|{1,2}:?|\|\]|%|\/{1,4}|\.)$/;
 const isBar = t => /^[|:\]]+$/.test(t);
 
+const CUE = /\s*\{([^{}]*)\}\s*$/;
+// Cue einer Zeile setzen oder (leer) entfernen; line zählt ab 0
+export function setCue(body, line, cue) {
+  const lines = body.replace(/\r/g, '').split('\n'), c = cue.replace(/\{/g, '(').replace(/\}/g, ')').replace(/\s+/g, ' ').trim();
+  const text = lines[line].replace(CUE, '').trimEnd();
+  lines[line] = c ? `${text} {${c}}`.trimStart() : text;
+  return lines.join('\n');
+}
+
 export function parseBody(text) {
   const sections = [];
   let cur = null;
-  const open = name => sections.push(cur = { name, blocks: [] });
-  for (const raw of (text || '').replace(/\r/g, '').split('\n')) {
-    const line = raw.trimEnd();
-    if (!line.trim()) continue;
+  const open = (name, line = -1, cue = '') => sections.push(cur = { name, line, cue, blocks: [] });
+  for (const [i, raw] of (text || '').replace(/\r/g, '').split('\n').entries()) {
+    const line = raw.replace(CUE, '').trimEnd(), cue = (CUE.exec(raw)?.[1] || '').trim();
+    if (!line.trim() && !cue) continue;
     const h = /^\s*#\s*(.*)$/.exec(line);
-    if (h) { open(h[1].trim()); continue; }
+    if (h) { open(h[1].trim(), i, cue); continue; }
     if (!cur) open('');
-    cur.blocks.push(parseLine(line));
+    cur.blocks.push({ ...parseLine(line), line: i, cue, only: !line.trim() });
   }
   return sections;
 }

@@ -13,16 +13,21 @@ export const SUP = 0.65;
 export const BAR = 0.603;         // Breite des Strichs (Symbol F0BD) in em
 const LH = 1.22, GAP = 1.0, MIN = 8;
 
+// Spalte für MD-Cues rechts neben dem Text
+export const CUE = { x: 344, w: 168, gap: 14 };
+
 // measure(text, art) -> Breite bei Schriftgröße 1; art: lyric | head | chord
 export function layoutSong(song, target, opts, measure) {
-  const sections = parseBody(song.body).map(s => ({ name: s.name, blocks: s.blocks.map(b => prepare(b, song.key, target, opts, measure)) }));
+  const cue = o => (opts.cues ? { line: o.line, cue: o.cue } : {});
+  const sections = parseBody(song.body).map(s => ({ name: s.name, ...cue(s), blocks: s.blocks.filter(b => opts.cues || !b.only).map(b => ({ ...prepare(b, song.key, target, opts, measure), ...cue(b) })) }));
+  const widthOf = cols => (opts.cues ? CUE.x - CUE.gap : colWidth(cols)) - 1.5;
   const max = opts.maxSize || 12;
   const colsList = opts.columns === 'auto' ? [1, 2] : [+opts.columns];
   let best = null;
   for (const cols of colsList) for (const wrap of [false, true]) for (const split of [false, true]) {
     // Word kennt nur halbe Schriftgrade, deshalb 0,5er-Schritte
     for (let size = max; size >= MIN; size -= 0.5) {
-      const flow = compose(sections, size, cols, wrap, split, measure);
+      const flow = compose(sections, size, widthOf(cols), wrap, split, measure);
       if (!flow || flow.length > cols) continue;
       // Eine Spalte bevorzugen, solange sie höchstens einen halben Punkt Schriftgröße kostet
       const score = size - (wrap ? 1 : 0) - (split ? 0.7 : 0) - (cols === 2 ? 0.6 : 0);
@@ -34,10 +39,10 @@ export function layoutSong(song, target, opts, measure) {
     // Passt auch klein nicht auf eine Seite: lesbar auf mehrere Seiten verteilen
     const cols = opts.columns === 'auto' ? 2 : +opts.columns, start = Math.min(max, 10);
     for (let size = start; size >= MIN && !best; size -= 0.5) {
-      const flow = compose(sections, size, cols, false, true, measure);
+      const flow = compose(sections, size, widthOf(cols), false, true, measure);
       if (flow) best = { size, cols, flow };
     }
-    best ??= { size: start, cols, flow: compose(sections, start, cols, true, true, measure) };
+    best ??= { size: start, cols, flow: compose(sections, start, widthOf(cols), true, true, measure) };
   }
   if (best.cols === 2 && best.flow.length <= 2) best.flow = balance(sections, best, measure);
   const pages = [];
@@ -139,25 +144,48 @@ function rowsOf(b, size, width, wrap) {
 // Zwei Spalten gleichmäßig füllen: kleinste Spaltenhöhe suchen, bei der noch alles in zwei Spalten passt
 function balance(sections, { size, wrap, split, flow }, measure) {
   for (let limit = BODY_H * 0.1; limit < BODY_H; limit += 6) {
-    const f = compose(sections, size, 2, wrap, split, measure, limit);
+    const f = compose(sections, size, colWidth(2) - 1.5, wrap, split, measure, limit);
     if (f && f.length <= 2) return f;
   }
   return flow;
 }
 
+function wrapCue(text, size, measure) {
+  const out = [];
+  for (const w of text.split(/\s+/)) {
+    const t = out.length ? out.at(-1) + ' ' + w : w;
+    if (out.length && measure(t, 'head') * size <= CUE.w) out[out.length - 1] = t; else out.push(w);
+  }
+  return out;
+}
+
+// Verteilt Cues auf die Zeilen eines Abschnitts. Ein langer Cue läuft neben den nächsten Zeilen weiter;
+// stößt er an den nächsten Cue, entstehen Zusatzzeilen (extra).
+function placeCues(rows, size, measure) {
+  let rest = [], prev = null;
+  for (const r of rows) {
+    if (r.cue) { if (rest.length) prev.extra = rest; rest = wrapCue(r.cue, size, measure); }
+    r.cueLines = rest.splice(0, r.kind === 'pair' ? 2 : 1);
+    prev = r;
+  }
+  if (rest.length) prev.extra = rest;
+  for (const r of rows) r.pad = (r.extra?.length || 0) * LH * size;
+}
+
 // Verteilt die Abschnitte auf Spalten. split = Abschnitte dürfen umbrechen.
-function compose(sections, size, cols, wrap, split, measure, limit = BODY_H) {
-  const width = colWidth(cols) - 1.5, columns = [];
+function compose(sections, size, width, wrap, split, measure, limit = BODY_H) {
+  const columns = [];
   let col = null, y = 0;
   const next = () => { columns.push(col = []); y = 0; };
   next();
-  const add = (row, gap) => { col.push({ ...row, y: y + gap, gap }); y += gap + row.h; };
+  const add = (row, gap) => { col.push({ ...row, y: y + gap, gap }); y += gap + row.h + (row.pad || 0); };
   for (const s of sections) {
     const blocks = [];
-    for (const b of s.blocks) { const r = rowsOf(b, size, width, wrap); if (!r) return null; blocks.push(r); }
-    const head = s.name ? [{ kind: 'head', text: s.name, h: LH * size, chords: [], lyric: [] }] : [];
+    for (const b of s.blocks) { const r = rowsOf(b, size, width, wrap); if (!r) return null; if (b.line !== undefined) Object.assign(r[0], { line: b.line, cue: b.cue }); blocks.push(r); }
+    const head = s.name ? [{ kind: 'head', text: s.name, h: LH * size, chords: [], lyric: [], line: s.line, cue: s.cue }] : [];
     if (head.length && measure(s.name, 'head') * size > width) return null;
-    const high = rs => rs.reduce((n, r) => n + r.h, 0);
+    if (s.line !== undefined) placeCues([...head, ...blocks.flat()], size, measure);
+    const high = rs => rs.reduce((n, r) => n + r.h + (r.pad || 0), 0);
     const total = high(head) + blocks.reduce((n, r) => n + high(r), 0);
     const gap = () => (col.length ? GAP * size : 0);
     if (y + gap() + total <= limit) { let g = gap(); for (const r of [...head, ...blocks.flat()]) { add(r, g); g = 0; } continue; }

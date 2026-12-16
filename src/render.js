@@ -1,5 +1,5 @@
 // Zeichnet ein gesetztes Sheet als HTML (Vorschau und PDF-Druck).
-import { PAGE, CHORD, SUP, BAR, colWidth } from './layout.js';
+import { PAGE, CHORD, SUP, BAR, CUE, colWidth } from './layout.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const n = v => +v.toFixed(2);
@@ -9,10 +9,28 @@ export const creditLines = s => [
   [s.copyright, s.license && `CCLI-Lizenznr. ${s.license}`].filter(Boolean).join(' · '),
 ].filter(Boolean);
 
-export function renderPages(song, label, lay) {
-  return lay.pages.map((cols, i) => `<section class="page">${header(song, label, lay.pages.length > 1 ? `Seite ${i + 1}/${lay.pages.length}` : '')}
-${cols.map((c, k) => `<div class="col" style="left:${n(PAGE.left + k * (colWidth(2) + PAGE.gap))}pt;top:${PAGE.top}pt">${c.map(r => row(r, lay.size)).join('')}</div>`).join('')}
+// note steht links unter der Tonart; cues zeichnet die Spalte mit den MD-Cues samt Eingabefeldern
+export function renderPages(song, label, lay, { note = '', cues = false } = {}) {
+  return lay.pages.map((cols, i) => `<section class="page">${header(song, label, [note, lay.pages.length > 1 && `${note ? '' : 'Seite '}${i + 1}/${lay.pages.length}`].filter(Boolean).join(' '))}
+${cols.map((c, k) => `<div class="col" style="left:${n(PAGE.left + k * (colWidth(2) + PAGE.gap))}pt;top:${PAGE.top}pt">${c.map(r => row(r, lay.size)).join('')}${cues ? cueColumn(c, lay.size) : ''}</div>`).join('')}
 <div class="credits">${creditLines(song).map(l => `<div>${esc(l)}</div>`).join('')}</div></section>`).join('');
+}
+
+function cueColumn(rows, size) {
+  if (!rows.length) return '';
+  const lh = rows[0].kind === 'pair' ? rows[0].h / 2 : rows[0].h, end = rows.at(-1);
+  const box = (y, lines) => `left:${CUE.x}pt;top:${n(y)}pt;width:${CUE.w + 2}pt;height:${n(lines * lh)}pt;font-size:${size}pt;line-height:${n(lh)}pt`;
+  let out = `<div class="rule" style="left:${CUE.x - CUE.gap / 2}pt;top:0;height:${n(end.y + end.h + (end.pad || 0))}pt"></div>`;
+  rows.forEach((r, i) => {
+    [...(r.cueLines || []), ...(r.extra || [])].forEach((t, k) => { out += `<div class="q" style="${box(r.y + k * lh, 1)}">${esc(t)}</div>`; });
+    if (!(r.line >= 0)) return;
+    // Höhe des Felds: so viele Zeilen, wie der Cue im Druck belegt
+    let used = 0;
+    if (r.cue) for (let k = i; k < rows.length && (k === i || !rows[k].cue); k++) used += (rows[k].cueLines?.length || 0) + (rows[k].extra?.length || 0);
+    const own = Math.round(r.h / lh);
+    out += `<textarea class="slot${r.cue ? ' on' : ''}" data-line="${r.line}" rows="1" spellcheck="false" aria-label="Cue zu ${esc(r.kind === 'head' ? r.text : r.lyric.map(l => l.text).join(' ') || 'dieser Zeile')}" style="${box(r.y, Math.max(own, used))}">${esc(r.cue || '')}</textarea>`;
+  });
+  return out;
 }
 
 const header = (s, label, page) => `<table class="head"><tr><td class="g k">${esc(label)}</td><td class="t" rowspan="2">${esc(s.title)}</td><td class="g a">Takt</td><td class="g b">${esc(s.time)}</td></tr>

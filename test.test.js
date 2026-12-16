@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chordText, keyLabel } from './src/music.js';
-import { parseChordPro, parseBody, sectionName } from './src/song.js';
+import { parseChordPro, parseBody, sectionName, setCue } from './src/song.js';
 import { songFromPages } from './src/pdf-song.js';
 import { layoutSong } from './src/layout.js';
 import { wordMeasure } from './src/docx.js';
@@ -105,4 +105,22 @@ test('WAV: 16, 24, 32 Bit und Float, Zusatz-Chunks vor den Daten', async () => {
     const d = decodeFrames(v.buffer.slice(654), i);
     assert.deepEqual([...d.L, ...d.R].map(x => +x.toFixed(2)), [0.5, -0.25, -0.5, 0.25], `${bits} Bit`);
   }
+});
+
+test('MD-Cues hängen an der Zeile und stehen nur auf dem MD-Blatt', () => {
+  const body = '# VERS 1\n[F]Eins [C]zwei\n| F | C |\n\n# CHORUS\nla [Bb]la';
+  let b = setCue(setCue(setCue(body, 0, ' Piano {only} '), 2, 'Break'), 4, 'Alle');
+  assert.deepEqual(b.split('\n').filter(l => l.includes('{')), ['# VERS 1 {Piano (only)}', '| F | C | {Break}', '# CHORUS {Alle}']);
+  const s = parseBody(b);
+  assert.deepEqual(s.map(x => [x.name, x.cue, x.line]), [['VERS 1', 'Piano (only)', 0], ['CHORUS', 'Alle', 4]]);
+  assert.deepEqual([s[0].blocks[1].type, s[0].blocks[1].cue], ['bars', 'Break']);
+  const song = t => ({ key: 'F', body: t });
+  assert.deepEqual(layoutSong(song(b), 'F', opts, m), layoutSong(song(body), 'F', opts, m));
+  for (const i of [0, 2, 4]) b = setCue(b, i, '');
+  assert.equal(b, body);
+  // lange Cues direkt untereinander dürfen sich nicht überlappen, kein Text geht verloren
+  const long = 'Drums und Bass raus, nur Piano und Gesang, danach langsam steigern bis zum Chorus';
+  const rows = layoutSong(song(setCue(setCue(body, 0, long), 1, long)), 'F', { ...opts, columns: '1', cues: true }, m).pages.flat(2);
+  assert.equal(rows.flatMap(r => [...r.cueLines, ...(r.extra || [])]).join(' '), `${long} ${long}`);
+  rows.forEach((r, i) => { if (i) assert.ok(r.y >= rows[i - 1].y + rows[i - 1].h + rows[i - 1].pad - 0.01); });
 });
