@@ -1,6 +1,6 @@
 // Füllt die Wordvorlage. Kopf, Seitenränder und Formate kommen aus der .dotx.
 import JSZip from 'jszip';
-import { CHORD, SUP, PAGE } from './layout.js';
+import { CHORD, SUP, PAGE, BODY_H, NOTE, NOTE_LH } from './layout.js';
 import { creditLines } from './render.js';
 
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -16,13 +16,13 @@ const BLUE = '1F4E9E';
 function para(h, gap, tabs, runs, brk, cue) {
   if (cue?.text) { tabs = [...tabs, cue.x]; runs += `${TAB}<w:r><w:rPr><w:b/><w:color w:val="${BLUE}"/>${sz(cue.size)}</w:rPr>${txt(cue.text)}</w:r>`; }
   const t = [...new Set(tabs.map(tw))].filter(v => v > 0).sort((a, b) => a - b).map(v => `<w:tab w:val="left" w:pos="${v}"/>`);
-  if (cue) t.splice(cue.text ? -1 : t.length, 0, `<w:tab w:val="bar" w:pos="${tw(cue.x - cue.gap / 2)}"/>`);
+  if (cue) t.splice(cue.text ? -1 : t.length, 0, `<w:tab w:val="bar" w:pos="${tw(cue.x - cue.rule / 2)}"/>`);
   return `<w:p><w:pPr>${t.length ? `<w:tabs>${t.join('')}</w:tabs>` : ''}<w:spacing w:before="${tw(gap)}" w:after="0" w:line="${tw(h)}" w:lineRule="exact"/></w:pPr>${brk ? `<w:r><w:br w:type="${brk}"/></w:r>` : ''}${runs}</w:p>`;
 }
 
 function rowXml(r, size, brk, geo) {
-  const cue = i => (geo ? { text: r.cueLines[i], size, ...geo } : undefined);
-  return mainXml(r, size, brk, cue) + (r.extra || []).map(text => para(r.kind === 'pair' ? r.h / 2 : r.h, 0, [], '', null, { text, size, ...geo })).join('');
+  const cue = i => (geo ? { ...geo, text: r.cueLines[i], size } : undefined);
+  return mainXml(r, size, brk, cue) + (r.extra || []).map(text => para(r.kind === 'pair' ? r.h / 2 : r.h, 0, [], '', null, { ...geo, text, size })).join('');
 }
 function mainXml(r, size, brk, cue) {
   const cs = half(size * CHORD) / 2, plain = `<w:rPr>${sz(size)}</w:rPr>`;
@@ -35,6 +35,20 @@ function mainXml(r, size, brk, cue) {
   if (r.kind === 'bars') { const all = [...chords, ...lyric].sort((a, b) => a.x - b.x); return para(lh, r.gap, all.map(c => c.x), line(all), brk, cue(0)); }
   if (r.kind === 'text') return para(lh, r.gap, lyric.map(c => c.x), line(lyric), brk, cue(0));
   return para(lh, r.gap, chords.map(c => c.x), line(chords), brk, cue(0)) + para(lh, 0, lyric.map(c => c.x), line(lyric), null, cue(1));
+}
+
+// Sheets: Tabelle wie in der Vorlage, links der Text, rechts die Cues. Jede Zeile der Tabelle füllt eine Spalte
+// des Blatts (Höhe = Satzspiegel), die nächste rutscht dadurch von selbst in die nächste Spalte
+function table(lay) {
+  const w = [tw(lay.geo.x), 998], none = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`).join('');
+  const cell = (i, xml, mar = '') => `<w:tc><w:tcPr><w:tcW w:w="${w[i]}" w:type="dxa"/>${mar}</w:tcPr>${xml || '<w:p/>'}</w:tc>`;
+  const notes = list => {
+    let y = 0;
+    return list.map(o => { const g = o.y - y; y = o.y + o.lines.length * NOTE_LH; return o.lines.map((t, i) => para(NOTE_LH, i ? 0 : g, [], `<w:r><w:rPr>${sz(NOTE)}</w:rPr>${txt(t)}</w:r>`)).join(''); }).join('');
+  };
+  const rows = lay.pages.flatMap((p, i) => p.map((c, k) => `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${tw(BODY_H)}"/></w:trPr>${cell(0, c.map(r => rowXml(r, lay.size)).join(''))}${cell(1, notes(lay.notes[i][k]), '<w:tcMar><w:right w:w="0" w:type="dxa"/></w:tcMar>')}</w:tr>`)).join('');
+  if (!rows) return '<w:p/>';
+  return `<w:tbl><w:tblPr><w:tblStyle w:val="Tabellenraster"/><w:tblW w:w="${w[0] + w[1]}" w:type="dxa"/><w:tblInd w:w="-289" w:type="dxa"/><w:tblBorders>${none}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0"/></w:tblPr><w:tblGrid>${w.map(v => `<w:gridCol w:w="${v}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>${para(1, 0, [], '')}`;
 }
 
 export async function buildDocx(templateBytes, song, label, lay, note) {
@@ -60,13 +74,13 @@ export async function buildDocx(templateBytes, song, label, lay, note) {
 
   await edit('word/document.xml', x => {
     const cols = lay.pages.flat();
-    const body = cols.map((c, i) => {
+    const body = !lay.cue ? table(lay) : cols.map((c, i) => {
       const brk = i === 0 ? null : 'column';
       return c.map((r, k) => rowXml(r, lay.size, k === 0 ? brk : null, lay.cue)).join('');
     }).join('') || '<w:p/>';
     let sect = /<w:sectPr[ >].*<\/w:sectPr>/s.exec(x)[0];
     sect = sect.replace(/(<w:headerReference[^>]*\/>)/, '$1<w:footerReference w:type="default" r:id="rIdFoot"/>')
-      .replace(/w:bottom="\d+"/, `w:bottom="${tw(PAGE.bottom - 3)}"`).replace(/w:footer="\d+"/, 'w:footer="200"')
+      .replace(/w:bottom="\d+"/, `w:bottom="${tw(PAGE.bottom - 3)}"`).replace(/w:footer="\d+"/, 'w:footer="200"').replace(/w:header="\d+"/, `w:header="${tw(PAGE.head)}"`)
       .replace(/<w:cols[^>]*\/>/, lay.cols === 1 ? '<w:cols w:space="708"/>' : `<w:cols w:num="2" w:space="${lay.cue ? tw(lay.cue.space) : 708}"/>`);
     if (lay.cue) sect = sect.replace(/w:right="\d+"/, `w:right="${tw(lay.cue.right)}"`);
     return x.replace(/<w:body>.*<\/w:body>/s, () => `<w:body>${body}${sect}</w:body>`);

@@ -1,4 +1,4 @@
-// Textformat der App: "# ABSCHNITT", Akkorde in [Klammern] vor der Silbe,
+// Textformat der App: "# ABSCHNITT", Akkorde in [Klammern] vor der Silbe, [-G] = ohne roten Strich davor,
 // reine Akkordzeilen mit Taktstrichen: "| F | Bb | C |",
 // MD-Cues in geschweiften Klammern am Ende einer Zeile: "# CHORUS {Piano only}"
 import { parseChord } from './music.js';
@@ -12,6 +12,14 @@ export function setCue(body, line, cue) {
   const lines = body.replace(/\r/g, '').split('\n'), c = cue.replace(/\{/g, '(').replace(/\}/g, ')').replace(/\s+/g, ' ').trim();
   const text = lines[line].replace(CUE, '').trimEnd();
   lines[line] = c ? `${text} {${c}}`.trimStart() : text;
+  return lines.join('\n');
+}
+
+// Roten Strich vor dem n-ten Akkord einer Zeile an- oder ausschalten
+export function toggleBar(body, line, n) {
+  const lines = body.replace(/\r/g, '').split('\n');
+  let i = 0;
+  lines[line] = lines[line].replace(/\[(-?)([^\]]+)\]/g, (all, minus, c) => (i++ === n ? `[${minus ? '' : '-'}${c}]` : all));
   return lines.join('\n');
 }
 
@@ -32,17 +40,18 @@ export function parseBody(text) {
 
 export function parseLine(line) {
   const segs = [];
+  const add = text => segs.push(chord?.[0] === '-' ? { chord: chord.slice(1).trim(), text, plain: true } : { chord, text });
   let last = 0, chord = null;
   for (const m of line.matchAll(/\[([^\]]+)\]/g)) {
     const text = line.slice(last, m.index);
-    if (chord !== null || text) segs.push({ chord, text });
+    if (chord !== null || text) add(text);
     chord = m[1].trim(); last = m.index + m[0].length;
   }
-  segs.push({ chord, text: line.slice(last) });
+  add(line.slice(last));
   const hasText = segs.some(s => /[^\s|]/.test(s.text));
   if (segs.some(s => s.chord !== null) && hasText) return { type: 'pair', segs };
 
-  const tokens = tokenize(line.replace(/\[([^\]]+)\]/g, ' $1 '), /[[|]/.test(line));
+  const tokens = tokenize(line.replace(/\[-?([^\]]+)\]/g, ' $1 '), /[[|]/.test(line));
   const ok = tokens.some(t => t.chord) && tokens.every(t => !t.text || /^[(x\d×]/i.test(t.text));
   if (ok) return { type: 'bars', tokens };
   return { type: 'pair', segs: [{ chord: null, text: line.trim() }] };

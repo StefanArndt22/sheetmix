@@ -42,14 +42,14 @@
       <button id="mddocx" class="main">Als Word</button>
     </div>
     <p class="hint" id="mdinfo"></p>
-    <p class="hint">Klicke rechts neben eine Überschrift oder Zeile und schreib deinen Cue, zum Beispiel „Piano only“. Mit Enter geht es zum nächsten Feld. Auf den Blättern im Reiter „Sheets“ stehen die Cues nicht.</p>
+    <p class="hint">Klicke rechts neben eine Überschrift oder Zeile und schreib deinen Cue, zum Beispiel „Piano only“. Mit Enter geht es zum nächsten Feld. Auf den Blättern im Reiter „Sheets“ stehen die Cues klein neben dem Text.</p>
   </div>
 
   <div id="edit" class="sheets" hidden>
     <fieldset class="keys">
       <legend>Tonarten</legend>
       <div id="keys"></div>
-      <p class="hint">Das Blatt mit Stufen ist immer dabei.</p>
+      <p class="hint">Das Blatt mit Stufen (NUMBERS) ist immer dabei.</p>
       <p class="hint odd" id="unknown" role="status" hidden></p>
     </fieldset>
 
@@ -68,16 +68,17 @@
 
     <fieldset>
       <legend>Layout</legend>
-      <label class="f">Spalten<select id="columns"><option value="auto">automatisch</option><option value="1">1 Spalte</option><option value="2">2 Spalten</option></select></label>
+      <label class="f">Spalten<select id="columns"><option value="2">2 Spalten</option><option value="1">1 Spalte</option></select></label>
       <label class="f">Größte Schrift<select id="maxSize"><option>14</option><option>13</option><option selected>12</option><option>11</option><option>10</option><option>9</option></select></label>
       <label class="check"><input type="checkbox" id="bars"> Roter Strich vor Akkorden über dem Text</label>
+      <p class="hint">Steht ein Akkord nicht am Taktanfang, klick ihn rechts im Blatt an. Dann verschwindet sein Strich, auch in allen anderen Tonarten. Noch ein Klick setzt ihn wieder.</p>
     </fieldset>
 
     <fieldset>
       <legend>Lied bearbeiten</legend>
       <div class="chips" id="chips"></div>
       <textarea id="body" spellcheck="false" wrap="off" aria-label="Liedtext mit Akkorden"></textarea>
-      <p class="hint"><code># CHORUS</code> beginnt einen Abschnitt, <code>[G]</code> setzt einen Akkord vor die Silbe, <code>| G | C |</code> ist eine Taktzeile, <code>{Piano only}</code> am Zeilenende ist ein MD-Cue. Akkorde immer in der Original-Tonart schreiben. Ein Klick auf einen Abschnitt oben fügt seine Überschrift an der Schreibmarke ein.</p>
+      <p class="hint"><code># CHORUS</code> beginnt einen Abschnitt, <code>[G]</code> setzt einen Akkord vor die Silbe, <code>[-G]</code> ohne roten Strich, <code>| G | C |</code> ist eine Taktzeile, <code>{Piano only}</code> am Zeilenende ist ein MD-Cue. Akkorde immer in der Original-Tonart schreiben. Ein Klick auf einen Abschnitt oben fügt seine Überschrift an der Schreibmarke ein.</p>
     </fieldset>
   </div>
   </div>

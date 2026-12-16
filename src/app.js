@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import widths from './word-widths.json';
 import template from 'template';
 import { MAJOR_KEYS, MINOR_KEYS, parseKey, keyLabel } from './music.js';
-import { parseBody, parseChordPro, setCue, unknownChords } from './song.js';
+import { parseBody, parseChordPro, setCue, toggleBar, unknownChords } from './song.js';
 import { layoutSong } from './layout.js';
 import { renderPages } from './render.js';
 import { buildDocx, wordMeasure } from './docx.js';
@@ -36,7 +36,7 @@ const say = (t, err) => { $('msg').textContent = t; $('msg').className = err ? '
 // Textbreite mit der im Browser wirklich verwendeten Schrift
 const ctx = document.createElement('canvas').getContext('2d');
 ctx.fontKerning = 'none';
-const FONT = { lyric: '100px Aptos, Calibri, Carlito, "Segoe UI", sans-serif', head: 'bold 100px Aptos, Calibri, Carlito, "Segoe UI", sans-serif', chord: 'bold 100px Calibri, Carlito, sans-serif' };
+const FONT = { lyric: '100px Aptos, "Public Sans", Calibri, Carlito, sans-serif', head: 'bold 100px Aptos, "Public Sans", Calibri, Carlito, sans-serif', chord: 'bold 100px Calibri, Carlito, sans-serif' };
 const cache = new Map();
 function measure(text, kind) {
   const k = kind + text;
@@ -44,8 +44,8 @@ function measure(text, kind) {
   return cache.get(k);
 }
 
-const targets = () => [...song.keys.map(k => ({ id: k, label: keyLabel(k) })), { id: 'nr', label: 'Stufen' }];
-const fileName = t => `${song.title || 'Lied'} - ${t.id === 'nr' ? 'Stufen' : t.id}`.replace(/[\\/:*?"<>|]/g, ' ');
+const targets = () => [...song.keys.map(k => ({ id: k, label: keyLabel(k) })), { id: 'nr', label: 'NUMBERS' }];
+const fileName = t => `${song.title || 'Lied'} - ${t.id === 'nr' ? 'NUMBERS' : t.id}`.replace(/[\\/:*?"<>|]/g, ' ');
 
 async function importFile(f) {
   if (!f) return;
@@ -58,7 +58,7 @@ async function importFile(f) {
     if (old && !confirm(`„${old.title}“ ist schon gespeichert. Mit der neuen Datei ersetzen? Deine Änderungen und MD-Cues dazu gehen verloren.`)) { open(old); say('Gespeicherte Fassung geöffnet.'); return; }
     const k = parseKey(s.key);
     if (k) s.key = k.name;
-    Object.assign(s, { id: crypto.randomUUID?.() ?? String(Date.now()), keys: old?.keys ?? (k ? [k.name] : []), columns: 'auto', maxSize: 12, bars: true });
+    Object.assign(s, { id: crypto.randomUUID?.() ?? String(Date.now()), keys: old?.keys ?? (k ? [k.name] : []), columns: '2', maxSize: 12, bars: true });
     save(s, old?.id); open(s);
     say(k ? `„${s.title}“ eingelesen.` : 'Eingelesen, aber ohne Tonart. Bitte die Original-Tonart eintragen.', !k);
   } catch (e) { console.error(e); say(/PDF|Password/.test(e.name) ? 'Dieses PDF ist beschädigt oder geschützt und kann nicht gelesen werden.' : e.message, true); }
@@ -70,7 +70,7 @@ function open(s) {
   list();
   if (!s) { $('preview').innerHTML = $('md').innerHTML = '<p class="empty">Noch kein Lied geladen.</p>'; return; }
   for (const f of FIELDS) $(f).value = s[f];
-  $('columns').value = s.columns; $('maxSize').value = s.maxSize; $('bars').checked = s.bars;
+  $('columns').value = +s.columns === 1 ? '1' : '2'; $('maxSize').value = s.maxSize; $('bars').checked = s.bars;
   keys(); draw();
 }
 function list() {
@@ -161,6 +161,14 @@ $('mddocx').onclick = async () => {
   try { download(await buildDocx(template, song, mdTarget().label, mdLayout(wordMeasure(widths)), 'MD Cues'), mdName() + '.docx'); }
   catch (e) { console.error(e); say('Die Word-Datei konnte nicht erstellt werden: ' + e.message, true); }
 };
+
+// Klick auf einen Akkord im Blatt: roten Strich davor weg- oder wieder hinsetzen
+$('preview').addEventListener('click', e => {
+  const at = song?.bars && e.target.closest('.c[data-at]')?.dataset.at;
+  if (!at) return;
+  song.body = $('body').value = toggleBar(song.body, ...at.split(':').map(Number));
+  save(); draw();
+});
 
 function setColumns(v) { song.columns = $('columns').value = v; save(); draw(); }
 
@@ -267,4 +275,4 @@ fit.observe($('preview')); fit.observe($('md'));
 
 open(songs[0] || null);
 // Eingebettete Schrift erst laden, dann neu messen
-Promise.all(['12px Carlito', 'bold 12px Carlito'].map(f => document.fonts.load(f))).catch(() => {}).then(() => { cache.clear(); if (song) draw(); });
+Promise.all(['12px Carlito', 'bold 12px Carlito', '12px "Public Sans"', 'bold 12px "Public Sans"'].map(f => document.fonts.load(f))).catch(() => {}).then(() => { cache.clear(); if (song) draw(); });

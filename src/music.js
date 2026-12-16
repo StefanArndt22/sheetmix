@@ -65,7 +65,8 @@ export function chordParts(str, from, target) {
     return target === 'nr' ? accStr(g.a) + (g.d + 1) : t ? noteStr(fromDegree(g, t.ref)) : noteStr(n);
   };
   const m = /^(m(?!aj|a\d)(?:in)?)?(.*)$/.exec(c.suffix);
-  const parts = [{ t: name(c.root) + (m[1] ? 'm' : '') }];
+  // Hausstil: Moll klein geschrieben (dm, f#m), in Stufen bleibt es 2m
+  const root = name(c.root), parts = [{ t: m[1] ? root[0].toLowerCase() + root.slice(1) + 'm' : root }];
   if (m[2]) parts.push({ t: m[2], sup: true });
   if (c.bass) parts.push({ t: '/' + name(c.bass) });
   return parts;

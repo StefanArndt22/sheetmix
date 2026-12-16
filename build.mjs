@@ -32,7 +32,9 @@ const r = await build({
 
 // Carlito ersetzt Calibri auf Geräten ohne Office-Schriften (gleiche Zeichenbreiten)
 const font = w => `@font-face { font-family: Carlito; font-weight: ${w}; src: url(data:font/woff2;base64,${fs.readFileSync(`node_modules/@fontsource/carlito/files/carlito-latin-${w}-normal.woff2`).toString('base64')}) format("woff2"); }\n`;
-const css = font(400) + font(700) + fs.readFileSync('src/style.css', 'utf8');
+// Public Sans ersetzt Aptos, das es nur in Word gibt. Verkleinert ist sie fast genauso breit
+const text = w => `@font-face { font-family: "Public Sans"; font-weight: ${w}; size-adjust: 92.5%; src: url(data:font/woff2;base64,${fs.readFileSync(`node_modules/@fontsource/public-sans/files/public-sans-latin-${w}-normal.woff2`).toString('base64')}) format("woff2"); }\n`;
+const css = font(400) + font(700) + text(400) + text(700) + fs.readFileSync('src/style.css', 'utf8');
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 const html = fs.readFileSync('src/index.html', 'utf8').replace('/*CSS*/', () => css).replace('/*JS*/', () => js);
 

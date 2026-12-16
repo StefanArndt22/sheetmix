@@ -10,6 +10,7 @@
   "devDependencies": {
     "@breezystack/lamejs": "^1.2.7",
     "@fontsource/carlito": "^5.3.1",
+    "@fontsource/public-sans": "^5.3.1",
     "esbuild": "^0.28.2",
     "jszip": "^3.10.2",
     "pdfjs-dist": "^6.5.438"

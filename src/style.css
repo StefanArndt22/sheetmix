@@ -102,8 +102,8 @@ input[type=range] { accent-color: var(--red); padding: 0 !important; border: 0 !
 .bar .info.warn { color: var(--red); font-weight: 600; }
 
 /* Das Blatt selbst, Maße aus der Wordvorlage */
-.page { color-scheme: light; --focus: #1c5fb8; position: relative; width: 595.3pt; height: 841.8pt; background: #fff; color: #000; overflow: hidden; margin-bottom: 12px; box-shadow: 0 1px 5px #0003; font-family: Aptos, Calibri, Carlito, "Segoe UI", sans-serif; font-kerning: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.page table.head { position: absolute; left: 45.75pt; top: 35.4pt; width: 538.3pt; border-collapse: collapse; table-layout: fixed; font: bold 12pt/14.6pt Calibri, Carlito, sans-serif; }
+.page { color-scheme: light; --focus: #1c5fb8; position: relative; width: 595.3pt; height: 841.8pt; background: #fff; color: #000; overflow: hidden; margin-bottom: 12px; box-shadow: 0 1px 5px #0003; font-family: Aptos, "Public Sans", Calibri, Carlito, sans-serif; font-kerning: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page table.head { position: absolute; left: 45.75pt; top: 14.15pt; width: 538.3pt; border-collapse: collapse; table-layout: fixed; font: bold 12pt/14.6pt Calibri, Carlito, sans-serif; }
 .head td { border: .5pt solid #808080; padding: 0 5.4pt; height: 15.2pt; white-space: nowrap; }
 .head .g { background: #eee; }
 .head .k { width: 83.5pt; } .head .a { width: 57.2pt; } .head .b { width: 61.1pt; }
@@ -115,6 +115,9 @@ input[type=range] { accent-color: var(--red); padding: 0 !important; border: 0 !
 .col .c i { flex: none; position: relative; }
 .col .c i::before { content: ""; position: absolute; left: 42%; top: 2%; width: .6pt; height: 88%; background: #f00; }
 .col .c sup { line-height: 1; vertical-align: baseline; align-self: flex-start; margin-top: .18em; }
+.col .n { font-size: 8pt; line-height: 9.76pt; }
+#preview .c[data-at] { cursor: pointer; }
+#preview .c[data-at]:hover { background: #ffe3e3; }
 .col .rule { width: .5pt; background: #999; }
 .col .q { color: #1f4e9e; font-weight: 700; }
 .slot { position: absolute; height: auto; resize: none; overflow: hidden; border: 0; border-radius: 3px; padding: 0; margin: 0; background: #f0f4fa; box-shadow: inset 0 0 0 1px #fff; font: inherit; font-weight: 700; color: #1f4e9e; font-kerning: none; cursor: text; }

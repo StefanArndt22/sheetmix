@@ -23,4 +23,4 @@ Der Build schreibt die fertige App nach `docs/index.html`. GitHub Pages liefert 
 
 ## Verwendete Pakete
 
-pdf.js (Apache 2.0), JSZip (MIT), lamejs (LGPL 3.0), Carlito (SIL Open Font License 1.1)
+pdf.js (Apache 2.0), JSZip (MIT), lamejs (LGPL 3.0), Carlito und Public Sans (SIL Open Font License 1.1)

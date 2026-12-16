@@ -2,19 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chordText, keyLabel } from './src/music.js';
-import { parseChordPro, parseBody, sectionName, setCue, unknownChords } from './src/song.js';
+import { parseChordPro, parseBody, sectionName, setCue, toggleBar, unknownChords } from './src/song.js';
 import { songFromPages } from './src/pdf-song.js';
-import { layoutSong } from './src/layout.js';
-import { wordMeasure } from './src/docx.js';
+import { layoutSong, BODY_H } from './src/layout.js';
+import { buildDocx, wordMeasure } from './src/docx.js';
+import JSZip from 'jszip';
 import { wavInfo, wavBlob, decodeFrames } from './src/wav.js';
 import { detectGroups, findMixes, songName, gainsFor, mixDown, peaks, scaleFor } from './src/mix.js';
 
 const m = wordMeasure(JSON.parse(fs.readFileSync(new URL('./src/word-widths.json', import.meta.url))));
-const opts = { columns: 'auto', bars: true, maxSize: 12 };
+const opts = { columns: '2', bars: true, maxSize: 12 };
 
 test('Transponieren und Stufen', () => {
   for (const [c, f, t, want] of [
-    ['Gm7', 'F', 'D', 'Em7'], ['Bb', 'F', 'E', 'A'], ['C/E', 'C', 'Ab', 'Ab/C'], ['Eb', 'F', 'G', 'F'], ['Fmaj7', 'C', 'Db', 'Gbmaj7'],
+    ['Gm7', 'F', 'D', 'em7'], ['F#m', 'A', 'Ab', 'fm'], ['Dm7/G', 'C', 'C', 'dm7/G'], ['Bdim', 'C', 'C', 'Bdim'], ['Bb', 'F', 'E', 'A'], ['C/E', 'C', 'Ab', 'Ab/C'], ['Eb', 'F', 'G', 'F'], ['Fmaj7', 'C', 'Db', 'Gbmaj7'],
     ['A#', 'F', 'G', 'C'], ['C(4)', 'F', 'nr', '5(4)'], ['Gm7', 'F', 'nr', '2m7'], ['Bb/D', 'F', 'nr', '4/6'], ['Eb', 'F', 'nr', 'b7'],
     ['Em', 'Em', 'nr', '6m'], ['A', 'Em', 'Am', 'D'], ['Dsus4/F#', 'G', 'Bb', 'Fsus4/A'], ['Cadd9', 'C', 'D', 'Dadd9'],
   ]) assert.equal(chordText(c, f, t), want, `${c} ${f}->${t}`);
@@ -48,12 +49,29 @@ test('PDF ohne Farbinformation', () => {
 });
 
 const song = n => ({ title: 'T', key: 'G', body: Array.from({ length: n }, (_, i) => `# VERS ${i + 1}\n` + 'Das ist [G]eine ganz [C]normale Zeile [D]Text\n'.repeat(4)).join('\n') });
-test('Layout: kurz = 1 Spalte, mittel = 2 Spalten, sehr lang = mehrere Seiten', () => {
-  const a = layoutSong(song(3), 'G', opts, m); assert.deepEqual([a.cols, a.pages.length, a.size], [1, 1, 12]);
-  const b = layoutSong(song(9), 'G', opts, m); assert.deepEqual([b.cols, b.pages.length], [2, 1]);
-  const c = layoutSong(song(30), 'G', opts, m); assert.ok(c.pages.length > 1);
-  const count = l => l.pages.flat(2).filter(r => r.kind === 'head').length;
-  assert.deepEqual([count(a), count(b), count(c)], [3, 9, 30]);
+const heads = l => l.pages.map(p => p.map(c => c.filter(r => r.kind === 'head').length));
+test('Layout: zwei Spalten, links zuerst, ganze Abschnitte, große Schrift', () => {
+  const a = layoutSong(song(3), 'G', opts, m); assert.deepEqual([a.cols, a.size, heads(a)], [2, 12, [[3]]]);
+  const b = layoutSong(song(9), 'G', opts, m); assert.deepEqual([b.size, heads(b)], [12, [[5, 4]]]);
+  const c = layoutSong(song(16), 'G', opts, m); assert.equal(c.size, 12, 'lieber groß auf zwei Seiten'); assert.deepEqual(heads(c), [[5, 5], [5, 1]]);
+  const d = layoutSong(song(30), 'G', opts, m); assert.equal(heads(d).flat().reduce((s, v) => s + v), 30);
+  assert.deepEqual([layoutSong(song(3), 'G', { ...opts, columns: 'auto' }, m).cols, layoutSong(song(3), 'G', { ...opts, columns: '1' }, m).cols], [2, 1]);
+  for (const l of [a, b, c, d]) for (const col of l.pages.flat()) assert.ok(col.at(-1).y + col.at(-1).h <= BODY_H + 0.01);
+});
+
+test('Taktzeile: gleiche Taktabstände, zweiter Akkord direkt dahinter und ohne Strich', () => {
+  const [r] = layoutSong({ title: 'T', key: 'C', body: '| C G/C | F | C G/C | F |' }, 'C', opts, m).pages.flat(2), bars = r.chords.filter(c => c.bar);
+  assert.deepEqual(r.chords.map(c => c.bar), [true, false, true, true, false, true]);
+  const gaps = bars.slice(1).map((c, i) => Math.round(c.x - bars[i].x)); assert.equal(gaps[0], gaps[2]);
+  assert.ok(r.chords[1].x < bars[1].x - 12);
+});
+
+test('Roter Strich lässt sich je Akkord abschalten', () => {
+  const body = '# VERS\n[C]la [G/B]la [-F]la', one = toggleBar(body, 1, 1);
+  assert.equal(one, '# VERS\n[C]la [-G/B]la [-F]la'); assert.equal(toggleBar(one, 1, 1), body); assert.equal(toggleBar(body, 1, 2), body.replace('-', ''));
+  const cs = layoutSong({ title: 'T', key: 'C', body: one }, 'D', opts, m).pages.flat(2)[1].chords;
+  assert.deepEqual(cs.map(c => [c.parts.map(p => p.t).join(''), c.bar, c.at]), [['D', true, '1:0'], ['A/C#', false, '1:1'], ['G', false, '1:2']]);
+  assert.deepEqual(unknownChords(one), []);
 });
 
 test('Frei stehender Akkord trennt die Wörter, Silben bleiben zusammen', () => {
@@ -64,9 +82,9 @@ test('Frei stehender Akkord trennt die Wörter, Silben bleiben zusammen', () => 
   r.chords.reduce((e, c) => { assert.ok(c.x >= e, 'Akkorde überlappen'); return c.x + c.w * 12; }, 0);
 });
 
-test('Zwei Spalten werden gleichmäßig und vollständig gefüllt', () => {
+test('MD-Blatt: zwei Spalten werden gleichmäßig und vollständig gefüllt', () => {
   for (const n of [2, 4, 6]) {
-    const l = layoutSong(song(n), 'G', { ...opts, columns: '2' }, m);
+    const l = layoutSong(song(n), 'G', { ...opts, columns: '2', cues: true }, m);
     assert.deepEqual([l.pages.length, l.pages[0].length], [1, 2]);
     const heads = l.pages[0].map(c => c.filter(r => r.kind === 'head').map(r => r.text));
     assert.deepEqual(heads.map(h => h.length), [n / 2, n / 2]);
@@ -107,7 +125,7 @@ test('WAV: 16, 24, 32 Bit und Float, Zusatz-Chunks vor den Daten', async () => {
   }
 });
 
-test('MD-Cues hängen an der Zeile und stehen nur auf dem MD-Blatt', () => {
+test('MD-Cues hängen an der Zeile, klein auf den Sheets und groß auf dem MD-Blatt', () => {
   const body = '# VERS 1\n[F]Eins [C]zwei\n| F | C |\n\n# CHORUS\nla [Bb]la';
   let b = setCue(setCue(setCue(body, 0, ' Piano {only} '), 2, 'Break'), 4, 'Alle');
   assert.deepEqual(b.split('\n').filter(l => l.includes('{')), ['# VERS 1 {Piano (only)}', '| F | C | {Break}', '# CHORUS {Alle}']);
@@ -115,7 +133,15 @@ test('MD-Cues hängen an der Zeile und stehen nur auf dem MD-Blatt', () => {
   assert.deepEqual(s.map(x => [x.name, x.cue, x.line]), [['VERS 1', 'Piano (only)', 0], ['CHORUS', 'Alle', 4]]);
   assert.deepEqual([s[0].blocks[1].type, s[0].blocks[1].cue], ['bars', 'Break']);
   const song = t => ({ key: 'F', body: t });
-  assert.deepEqual(layoutSong(song(b), 'F', opts, m), layoutSong(song(body), 'F', opts, m));
+  // Auf den Sheets stehen sie daneben und verschieben den Text nicht
+  const on = layoutSong(song(b), 'F', opts, m), off = layoutSong(song(body), 'F', opts, m), xs = l => l.pages.flat(2).map(r => [r.y, r.chords.map(c => c.x)]);
+  assert.deepEqual(xs(on), xs(off)); assert.deepEqual(off.notes, [[[]]]);
+  assert.deepEqual(on.notes.flat(2).flatMap(o => o.lines), ['Piano (only)', 'Break', 'Alle']);
+  // Zeilen, die nur aus einem Cue bestehen, rutschen unter den Cue davor; nichts überlappt oder ragt unten heraus
+  const many = layoutSong(song('# CHORUS 4x {1. 4tel Hits}\n{2. Full Beat}\n{3. Build up}\n\n# BRIDGE {Alle}'), 'F', opts, m).notes.flat(2);
+  assert.deepEqual(many.flatMap(o => o.lines), ['1. 4tel Hits', '2. Full Beat', '3. Build up', 'Alle']); assert.ok(many[1].y >= many[0].y + 3 * 9.76);
+  const end = layoutSong(song('# V\nla\n'.repeat(16) + '# ENDE {' + 'sehr langer Cue '.repeat(6) + '}'), 'F', opts, m).notes.flat(2).at(-1);
+  assert.ok(end.y + end.lines.length * 9.76 <= BODY_H + 0.01);
   for (const i of [0, 2, 4]) b = setCue(b, i, '');
   assert.equal(b, body);
   // lange Cues direkt untereinander dürfen sich nicht überlappen, kein Text geht verloren
@@ -128,6 +154,18 @@ test('MD-Cues hängen an der Zeile und stehen nur auf dem MD-Blatt', () => {
   assert.equal(two.cols, 2); assert.equal(lines.join('').replaceAll(' ', ''), (long + 'Donaudampfschifffahrtsgesellschaft' + long).replaceAll(' ', ''));
   for (const l of lines) assert.ok(m(l, 'head') * two.size <= two.cue.w, l);
   rows.forEach((r, i) => { if (i) assert.ok(r.y >= rows[i - 1].y + rows[i - 1].h + rows[i - 1].pad - 0.01); });
+});
+
+test('Word: Text, Cues und Spalten stehen richtig in der Datei', async () => {
+  const tpl = fs.readFileSync(new URL('./vorlage.dotx', import.meta.url)), s = { ...song(9), body: song(9).body.replace('# VERS 1', '# VERS 1 {Keys Hook}') };
+  const read = async o => { const z = await JSZip.loadAsync(await buildDocx(tpl, s, 'G-Dur', layoutSong(s, 'G', { ...opts, ...o }, m))); return z.file('word/document.xml').async('string'); };
+  const words = x => [...x.matchAll(/<w:t [^>]*>([^<]*)/g)].map(v => v[1]);
+  for (const o of [{}, { cues: true }, { cues: true, columns: '1' }]) {
+    const x = await read(o), t = words(x);
+    assert.equal(t.filter(v => v === 'Keys Hook').length + (t.includes('Keys') && t.includes('Hook')), 1);
+    assert.equal(t.filter(v => /^VERS \d$/.test(v)).length, 9); assert.ok(!t.some(v => /^\d+(\.\d+)?$/.test(v)), 'keine Maße im Text');
+    assert.equal((x.match(/<w:tr>/g) || []).length, o.cues ? 0 : 2);
+  }
 });
 
 test('Fertige Mischungen neben den Einzelspuren werden erkannt', () => {
@@ -143,7 +181,7 @@ test('Fertige Mischungen neben den Einzelspuren werden erkannt', () => {
 });
 
 test('Ungewohnte Schreibweisen werden transponiert, Unbekanntes gemeldet', () => {
-  for (const [c, want] of [['Cma7', 'Dma7'], ['CΔ7', 'DΔ7'], ['am', 'Bm'], ['dm7/G', 'Em7/A'], ['f#m', 'G#m'], ['H', 'C#'], ['Hm7', 'C#m7'], ['G/H', 'A/C#'], ['(C)', '(D)'], ['C*', 'D*'], ['Cmaj7', 'Dmaj7'], ['Cmin7', 'Dm7']]) assert.equal(chordText(c, 'C', 'D'), want, c);
+  for (const [c, want] of [['Cma7', 'Dma7'], ['CΔ7', 'DΔ7'], ['am', 'bm'], ['dm7/G', 'em7/A'], ['f#m', 'g#m'], ['H', 'C#'], ['Hm7', 'c#m7'], ['G/H', 'A/C#'], ['(C)', '(D)'], ['C*', 'D*'], ['Cmaj7', 'Dmaj7'], ['Cmin7', 'dm7']]) assert.equal(chordText(c, 'C', 'D'), want, c);
   assert.deepEqual(parseBody('| am | F | dm |')[0].blocks[0].type, 'bars');
   assert.equal(parseBody('am')[0].blocks[0].type, 'pair', 'das Wort am bleibt Text');
   assert.deepEqual(unknownChords('# VERS\n[am]la [Xy]la [N.C.]la [Cma7]\n| C | Qu | F |\n| C . . | F | x2 (leise)\n[C] [/] [%]'), ['Xy', 'Qu']);
