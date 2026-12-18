@@ -112,6 +112,12 @@ test('Mischung: Instrument vorn, Rest abgesenkt, Click eigener Pegel', async () 
   assert.ok(Math.abs(3 * scaleFor(3) - 10 ** (-1 / 20)) < 1e-9, 'übersteuert nie');
 });
 
+test('Backing-Track: alle Instrumente gleich laut, Click nach Regler, stumme bleiben stumm', async () => {
+  const s = [await stem(0.5, 'ag'), await stem(0.25, 'drums', -6), await stem(0.1, 'click'), await stem(0.3, 'keys', -30)];
+  const g = gainsFor('full', s, { diff: 20, cue: -6 });
+  assert.deepEqual(g.map(x => +x.toFixed(4)), [1, 0.5012, 0.5012, 0]);
+});
+
 test('WAV: 16, 24, 32 Bit und Float, Zusatz-Chunks vor den Daten', async () => {
   for (const [code, bits, put] of [[1, 16, (v, o, x) => v.setInt16(o, x * 32767, true)], [1, 24, (v, o, x) => { const i = Math.round(x * 8388607); v.setUint16(o, i & 0xFFFF, true); v.setInt8(o + 2, i >> 16); }],
     [1, 32, (v, o, x) => v.setInt32(o, x * 2147483647, true)], [3, 32, (v, o, x) => v.setFloat32(o, x, true)]]) {

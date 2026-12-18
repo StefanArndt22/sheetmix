@@ -2,7 +2,7 @@
 import JSZip from 'jszip';
 import workerCode from 'worker';
 import { wavInfo, wavBlob } from './wav.js';
-import { GROUPS, MUTE, groupOf, detectGroups, findMixes, songName, gainsFor, scaleFor } from './mix.js';
+import { GROUPS, FULL, MUTE, groupOf, detectGroups, findMixes, songName, gainsFor, scaleFor } from './mix.js';
 import { download } from './util.js';
 
 const $ = id => document.getElementById(id);
@@ -82,7 +82,7 @@ export async function loadStems(all, folder, withMixes = false) {
   if (turn !== loading) return;
   stems = next; rate = target;
   $('tsong').value = songName(files.map(f => f.webkitRelativePath || f.path || f.name), folder);
-  chosen = new Set(GROUPS.filter(g => g.player && stems.some(s => s.group === g.id)).map(g => g.id));
+  chosen = new Set([...GROUPS.filter(g => g.player && stems.some(s => s.group === g.id)).map(g => g.id), FULL.id]);
   const t = Math.round(frames() / rate), one = stems.length === 1, clicks = stems.filter(s => s.group === 'click').length;
   say(bad.length ? `Nicht lesbar und übersprungen: ${bad.join(', ')}`
     : `${stems.length} ${one ? 'Spur' : 'Spuren'} geladen, ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} Minuten.${one ? ' Für Übe-Tracks werden Einzelspuren gebraucht, eine fertige Mischung lässt sich nicht trennen.' : ''}${clicks > 1 ? ` Achtung: ${clicks} Click-Spuren gefunden. Bitte nur den Ordner einer Tonart laden oder die überzähligen stumm stellen.` : ''}`, bad.length > 0 || one || clicks > 1);
@@ -113,14 +113,15 @@ function draw() {
 }
 
 function choices() {
-  const present = GROUPS.filter(g => !g.cue && stems.some(s => s.group === g.id));
+  const present = [...GROUPS.filter(g => !g.cue && stems.some(s => s.group === g.id)), FULL];
   chosen = new Set([...chosen].filter(id => present.some(g => g.id === id)));
   $('targets').replaceChildren(...present.map(g => {
     const c = el('input', { type: 'checkbox', checked: chosen.has(g.id) });
     c.onchange = () => { if (c.checked) chosen.add(g.id); else chosen.delete(g.id); count(); };
     const b = el('button', { type: 'button', textContent: 'Probe', title: '20 Sekunden anhören' });
     b.onclick = () => sample(g, b);
-    return el('div', { className: 'target' }, el('label', { className: 'check' }, c, g.name), b);
+    const name = g === FULL ? [g.name, el('small', { textContent: 'alle Spuren gleich laut' })] : [g.name];
+    return el('div', { className: g === FULL ? 'target full' : 'target' }, el('label', { className: 'check' }, c, ...name), b);
   }));
   count();
 }
@@ -128,7 +129,8 @@ function choices() {
 function count() {
   $('diffv').textContent = `${$('diff').value} dB`;
   $('cuev').textContent = dB(+$('cue').value);
-  $('build').textContent = running ? 'Abbrechen' : `${chosen.size} Übe-${chosen.size === 1 ? 'Track' : 'Tracks'} erstellen`;
+  const n = chosen.size - chosen.has(FULL.id), what = [n && `${n} Übe-${n === 1 ? 'Track' : 'Tracks'}`, chosen.has(FULL.id) && FULL.name].filter(Boolean).join(' und ');
+  $('build').textContent = running ? 'Abbrechen' : `${what || 'Nichts'} erstellen`;
   $('build').disabled = !running && !chosen.size;
 }
 
@@ -171,7 +173,7 @@ function clearResults() {
 async function build() {
   if (running) { stop(); clearResults(); say('Abgebrochen.'); return; }
   stopSample(); clearResults();
-  const run = running = { alive: [] }, song = clean($('tsong').value) || 'Lied', list = GROUPS.filter(g => chosen.has(g.id));
+  const run = running = { alive: [] }, song = clean($('tsong').value) || 'Lied', list = [...GROUPS, FULL].filter(g => chosen.has(g.id));
   count();
   const rows = list.map(g => {
     const bar = el('progress', { max: 1, value: 0 }), row = el('div', { className: 'result' }, el('strong', { textContent: g.name }), bar);
@@ -186,7 +188,7 @@ async function build() {
     let next = 0;
     const lane = async () => {
       while (next < list.length && running === run) {
-        const i = next++, g = list[i], name = `${song} - ${g.name} (Übe-Track).mp3`;
+        const i = next++, g = list[i], name = `${song} - ${g.name}${g === FULL ? '' : ' (Übe-Track)'}.mp3`;
         const blob = await job({ type: 'encode', stems: w, gains: gains[i], from: 0, to: end, rate, scale: scaleFor(top[i]), title: `${song} - ${g.name}`, album: `${song} (Übe-Tracks)` },
           p => { rows[i].bar.value = 0.1 + p * 0.9; }, run.alive);
         if (running !== run) return;

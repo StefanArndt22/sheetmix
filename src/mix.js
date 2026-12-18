@@ -61,11 +61,13 @@ export function songName(paths, folder) {
 
 const lin = db => 10 ** (db / 20);
 export const MUTE = -30;
+// Backing-Track: die ganze Band gleich laut, nur Click und Guide nach eigenem Regler
+export const FULL = { id: 'full', name: 'Backing-Track' };
 // Das Übe-Instrument bleibt auf 0 dB, der Rest wird um "diff" abgesenkt
 export const gainsFor = (target, stems, { diff, cue }) => stems.map(s => {
   const g = groupOf(s.group);
   if (s.level <= MUTE || (g.cue && cue <= MUTE)) return 0;
-  return lin(s.level + (s.group === target ? 0 : g.cue ? cue : -diff));
+  return lin(s.level + (g.cue ? cue : s.group === target || target === FULL.id ? 0 : -diff));
 });
 
 const BLOCK = 1152 * 200;
